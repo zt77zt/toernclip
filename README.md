@@ -3,7 +3,14 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
-## Stand: Schritt 3 – Texte
+## Stand: Schritt 4 – Übergänge
+- Bibliothek in `src/transitions/`: jeder Übergang ist eine Funktion (Bild A, Bild B, Fortschritt 0..1)
+- Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom. Maritim: Welle, Segelwischer, Bullauge
+- Stile Gemischt (Standard), Ruhig, Maritim, Dynamisch; Zufall ohne direkte Wiederholung; „Neu würfeln“
+- Pro Schnitt von Hand wählbar (bleibt beim Würfeln), Auswahl pro Tag (Datum) gespeichert
+- Neuer Übergang: Funktion in `classic.ts`/`maritime.ts` anlegen und in `TRANSITIONS` (index.ts) eintragen
+
+## Schritt 3 – Texte
 - Eingaben zum Tag: Datum, Start, Ziel, Bucht/Ankerplatz, Tagestext (bleiben lokal gespeichert), Bildunterschrift pro Aufnahme
 - Titelbild mit Datum und „Start → Ziel“ (3,5 s), dezente Bildunterschriften, Schlussbild mit Ankerplatz und Tagestext (4–12 s je nach Textlänge)
 - Clips laufen in voller Länge (keine automatische Kürzung), Fotos je 3 s; Videolänge ergibt sich daraus

@@ -2,17 +2,25 @@ import type { VideoSample } from 'mediabunny';
 import { VIDEO } from '../config';
 import type { ClipReader } from '../media/clip';
 import type { PreparedPhoto } from '../media/photo';
+import { getTransition, type TransitionDef } from '../transitions';
 import { drawCaption } from './caption';
 import { drawEndCard, drawTitleCard, endSeconds, TITLE_SEC, type DayInfo } from './cards';
 import { drawClipFrame } from './drawClip';
 import { drawPhoto } from './drawPhoto';
-import { activeAt, buildTimeline, textAlpha, totalSeconds, type Segment, type TimelineItem } from './timeline';
+import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
   | { kind: 'clip'; clip: ClipReader; caption?: string }
   | { kind: 'title'; info: DayInfo }
   | { kind: 'end'; info: DayInfo };
+
+export interface SceneCut {
+  /** Kennung aus der Übergangsbibliothek. */
+  transition: string;
+  /** gewünschte Dauer in Sekunden */
+  seconds: number;
+}
 
 export function timelineItem(it: SceneItem): TimelineItem {
   switch (it.kind) {
@@ -27,17 +35,35 @@ export function timelineItem(it: SceneItem): TimelineItem {
   }
 }
 
+function makeLayer(): CanvasRenderingContext2D {
+  const c = Object.assign(document.createElement('canvas'), { width: VIDEO.width, height: VIDEO.height });
+  return c.getContext('2d', { alpha: false })!;
+}
+
 /**
  * Zeichnet das Bild zur Zeit t. draw() muss mit aufsteigendem t aufgerufen werden,
  * weil Clips nur vorwärts gelesen werden.
+ *
+ * Außerhalb von Schnitten wird direkt gezeichnet. Während eines Schnitts werden altes und neues
+ * Element in je eine Ebene gezeichnet und vom Übergang (Bild A, Bild B, Fortschritt) zusammengesetzt.
  */
 export class Scene {
   private readonly segs: Segment[];
+  private readonly transitions: TransitionDef[];
+  private layerA: CanvasRenderingContext2D | null = null;
+  private layerB: CanvasRenderingContext2D | null = null;
   /** Länge des Videos in Sekunden. */
   readonly duration: number;
 
-  constructor(private readonly items: SceneItem[]) {
-    this.segs = buildTimeline(items.map(timelineItem));
+  constructor(
+    private readonly items: SceneItem[],
+    cuts: SceneCut[] = [],
+  ) {
+    this.segs = buildTimeline(
+      items.map(timelineItem),
+      cuts.map((c) => c.seconds),
+    );
+    this.transitions = cuts.map((c) => getTransition(c.transition));
     this.duration = totalSeconds(this.segs);
   }
 
@@ -52,31 +78,49 @@ export class Scene {
     );
 
     ctx.globalAlpha = 1;
+    if (active.length >= 2) {
+      // Schnitt: die beiden jüngsten Elemente (A = älter, B = neuer)
+      const ia = active.length - 2;
+      const ib = active.length - 1;
+      const a = active[ia];
+      const b = active[ib];
+      this.layerA ??= makeLayer();
+      this.layerB ??= makeLayer();
+      this.drawItem(this.layerA, a, frames[ia]);
+      this.drawItem(this.layerB, b, frames[ib]);
+      const p = b.segment.fadeIn > 0 ? Math.min(1, b.local / b.segment.fadeIn) : 1;
+      const tr = this.transitions[a.index] ?? getTransition('fade');
+      ctx.save();
+      tr.fn(ctx, this.layerA.canvas, this.layerB.canvas, p, VIDEO.width, VIDEO.height);
+      ctx.restore();
+    } else if (active.length === 1) {
+      this.drawItem(ctx, active[0], frames[0]);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawItem(ctx: CanvasRenderingContext2D, a: Active, frame: VideoSample | null): void {
+    const it = this.items[a.index];
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, VIDEO.width, VIDEO.height);
-    active.forEach((a, k) => {
-      const it = this.items[a.index];
-      ctx.globalAlpha = a.alpha;
-      switch (it.kind) {
-        case 'photo':
-          drawPhoto(ctx, it.photo, a.progress, a.index);
-          break;
-        case 'clip': {
-          const f = frames[k];
-          if (f) drawClipFrame(ctx, f, it.clip.width, it.clip.height, it.clip.fillsFrame);
-          break;
-        }
-        case 'title':
-          drawTitleCard(ctx, it.info, a.local);
-          break;
-        case 'end':
-          drawEndCard(ctx, it.info, a.local);
-          break;
-      }
-      if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
-        drawCaption(ctx, it.caption, textAlpha(a));
-      }
-    });
+    switch (it.kind) {
+      case 'photo':
+        drawPhoto(ctx, it.photo, a.progress, a.index);
+        break;
+      case 'clip':
+        if (frame) drawClipFrame(ctx, frame, it.clip.width, it.clip.height, it.clip.fillsFrame);
+        break;
+      case 'title':
+        drawTitleCard(ctx, it.info, a.local);
+        break;
+      case 'end':
+        drawEndCard(ctx, it.info, a.local);
+        break;
+    }
+    if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
+      drawCaption(ctx, it.caption, textAlpha(a));
+    }
     ctx.globalAlpha = 1;
   }
 }

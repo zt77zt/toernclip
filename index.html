@@ -45,7 +45,15 @@
       </section>
 
       <section class="card">
-        <h2>3. Video erstellen</h2>
+        <h2>3. Übergänge</h2>
+        <div class="seg" id="style-buttons" role="group" aria-label="Stil"></div>
+        <button id="reroll-btn" class="btn btn-secondary">🎲 Neu würfeln</button>
+        <ol id="cut-list" class="cut-list"></ol>
+        <p class="hint">Antippen und wählen, um einen Übergang festzulegen (✋). Festgelegte bleiben beim Würfeln erhalten, 🎲 gibt sie wieder frei. Die Auswahl wird pro Tag gespeichert.</p>
+      </section>
+
+      <section class="card">
+        <h2>4. Video erstellen</h2>
         <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
         <div id="progress-box" class="progress-box" hidden>
@@ -57,7 +65,7 @@
       </section>
 
       <section class="card" id="result-card" hidden>
-        <h2>4. Fertig</h2>
+        <h2>5. Fertig</h2>
         <video id="result-video" controls playsinline muted loop></video>
         <p id="result-info" class="hint"></p>
         <button id="download-btn" class="btn btn-primary">⬇️ Auf dem Handy speichern</button>

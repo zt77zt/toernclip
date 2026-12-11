@@ -10,7 +10,7 @@ export interface Segment {
   fadeOut: number;
 }
 
-/** Dauer einer Überblendung in Sekunden. Platzhalter bis zur Übergangsbibliothek (Schritt 4). */
+/** Übergangsdauer, wenn für einen Schnitt nichts angegeben ist. */
 export const CROSSFADE_SEC = 0.8;
 
 export interface TimelineItem {
@@ -25,7 +25,7 @@ export interface TimelineItem {
  * Clips laufen vollständig; das nächste Element blendet über die letzten Sekundenbruchteile ein,
  * damit nichts vom Clip abgeschnitten wird.
  */
-export function buildTimeline(items: TimelineItem[]): Segment[] {
+export function buildTimeline(items: TimelineItem[], cutSeconds: number[] = []): Segment[] {
   const segs: Segment[] = [];
   let start = 0;
   let prevFadeOut = 0;
@@ -34,8 +34,9 @@ export function buildTimeline(items: TimelineItem[]): Segment[] {
     const last = i === items.length - 1;
     const own = Math.max(0.1, it.duration);
     const fadeIn = prevFadeOut;
-    // Überblendung nie länger als ein Drittel des kürzeren Elements.
-    const fadeOut = last ? 0 : Math.min(CROSSFADE_SEC, own / 3, Math.max(0.1, items[i + 1].duration) / 3);
+    // Übergang nie länger als ein Drittel des kürzeren Elements.
+    const want = cutSeconds[i] ?? CROSSFADE_SEC;
+    const fadeOut = last ? 0 : Math.min(want, own / 3, Math.max(0.1, items[i + 1].duration) / 3);
     const len = it.kind === 'still' ? own + fadeOut : own;
     segs.push({ index: i, start, end: start + len, fadeIn, fadeOut });
     start = start + len - fadeOut;

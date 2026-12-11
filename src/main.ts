@@ -8,6 +8,7 @@ import { endSeconds, hasEnd, hasTitle, TITLE_SEC, type DayInfo } from './render/
 import { Scene, type SceneItem } from './render/scene';
 import { buildTimeline, totalSeconds, type TimelineItem } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
+import { TransitionsPanel } from './ui/transitionsPanel';
 
 declare const __BUILD_TIME__: string;
 
@@ -50,6 +51,13 @@ const resultVideo = $<HTMLVideoElement>('result-video');
 const resultInfo = $<HTMLParagraphElement>('result-info');
 const shareBtn = $<HTMLButtonElement>('share-btn');
 const downloadBtn = $<HTMLButtonElement>('download-btn');
+
+const transitions = new TransitionsPanel(
+  $('style-buttons'),
+  $<HTMLButtonElement>('reroll-btn'),
+  $<HTMLOListElement>('cut-list'),
+  () => updateSummary(),
+);
 
 let items: Item[] = [];
 let nextId = 1;
@@ -96,6 +104,8 @@ for (const el of Object.values(dayFields)) {
     updateSummary();
   });
 }
+// Übergänge des Tages laden (nach Wechsel des Datums die gespeicherte Auswahl dieses Tages)
+dayFields.date.addEventListener('change', () => transitions.setDate(dayFields.date.value));
 
 $('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät`;
 
@@ -188,7 +198,19 @@ function plannedTimeline(): TimelineItem[] {
   return out;
 }
 
+/** Namen der Elemente in Videoreihenfolge, für die Schnitt-Liste. */
+function sequenceNames(): string[] {
+  const day = readDay();
+  const names: string[] = [];
+  if (hasTitle(day)) names.push('Titel');
+  items.forEach((_, i) => names.push(String(i + 1)));
+  if (hasEnd(day)) names.push('Schluss');
+  return names;
+}
+
 function updateSummary(): void {
+  const names = items.length ? sequenceNames() : [];
+  transitions.setCutLabels(names.slice(1).map((n, i) => `${names[i]} → ${n}`));
   const n = items.length;
   const loading = items.some((it) => it.state === 'loading');
   const broken = items.some((it) => it.state === 'error');
@@ -204,7 +226,7 @@ function updateSummary(): void {
   } else if (broken) {
     lengthHint.textContent = 'Bitte die markierte Aufnahme entfernen.';
   } else {
-    const total = totalSeconds(buildTimeline(plannedTimeline()));
+    const total = totalSeconds(buildTimeline(plannedTimeline(), transitions.cutSeconds()));
     lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Fotos je ${VIDEO.photoSec} s, Clips voll, Schlussbild). Hochformat 1080 × 1920, ohne Ton.`;
   }
 }
@@ -252,7 +274,7 @@ async function render(): Promise<void> {
       );
     }
     if (hasEnd(day)) sceneItems.push({ kind: 'end', info: day });
-    const scene = new Scene(sceneItems);
+    const scene = new Scene(sceneItems, transitions.sceneCuts());
     const res = await exportMp4(
       scene,
       (p) =>
@@ -311,6 +333,7 @@ function setBusy(b: boolean): void {
   renderList();
   fileInput.disabled = b;
   for (const el of Object.values(dayFields)) el.disabled = b;
+  transitions.setDisabled(b);
 }
 
 function setProgress(fraction: number, text: string): void {
@@ -327,4 +350,5 @@ function hideError(): void {
   errorText.hidden = true;
 }
 
+transitions.setDate(dayFields.date.value);
 renderList();

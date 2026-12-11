@@ -71,3 +71,16 @@ input[type='text'], input[type='date'], textarea {
 textarea { resize: vertical; line-height: 1.4; }
 input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .photo-item .caption { margin-top: 0; min-height: 48px; }
+
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seg-btn { min-height: 52px; border: 2px solid #2c5378; border-radius: 12px; background: #0e2740; color: var(--fg);
+  font: inherit; font-weight: 700; cursor: pointer; }
+.seg-btn.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.seg-btn:disabled { opacity: 0.5; }
+.cut-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.cut-item { display: grid; grid-template-columns: 5.8em minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  background: #0e2740; border-radius: 12px; padding: 8px 8px 8px 12px; border: 2px solid transparent; }
+.cut-item.manual { border-color: var(--accent); }
+.cut-label { font-weight: 700; white-space: nowrap; font-size: 0.9rem; }
+.cut-item select { min-height: 48px; width: 100%; border-radius: 10px; border: 1px solid #2c5378; background: #12304d;
+  color: var(--fg); font: inherit; padding: 0 10px; }
