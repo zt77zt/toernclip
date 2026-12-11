@@ -1,4 +1,4 @@
-import { MAX_PHOTO_EDGE, VIDEO } from '../config';
+import { FILL_MAX_ASPECT, MAX_PHOTO_EDGE, VIDEO } from '../config';
 
 export interface PreparedPhoto {
   /** Verkleinertes, korrekt gedrehtes Foto. */
@@ -8,13 +8,6 @@ export interface PreparedPhoto {
   /** true: Foto füllt das Hochformat (wird beschnitten). false: Foto mittig, unscharfer Hintergrund. */
   fillsFrame: boolean;
 }
-
-/**
- * Ab diesem Seitenverhältnis (Breite/Höhe) wird ein Foto nicht mehr auf 9:16 beschnitten,
- * sondern vollständig auf unscharfem Hintergrund gezeigt. 9:16 = 0,5625, 3:4 = 0,75.
- * Annahme: Hochkant-Fotos (3:4) werden beschnitten, quadratische und breite Fotos nicht.
- */
-const FILL_MAX_ASPECT = 0.8;
 
 export async function preparePhoto(file: Blob): Promise<PreparedPhoto> {
   // createImageBitmap berücksichtigt die EXIF-Drehung (Standard 'from-image').
@@ -37,28 +30,45 @@ export async function preparePhoto(file: Blob): Promise<PreparedPhoto> {
 }
 
 function makeBlurredBackground(image: ImageBitmap): HTMLCanvasElement {
-  const w = VIDEO.width / 4;
-  const h = VIDEO.height / 4;
+  const bg = new BlurredBackground();
+  bg.update(image.width, image.height, (ctx, r) => ctx.drawImage(image, r.x, r.y, r.w, r.h));
+  return bg.canvas;
+}
 
-  // Erst klein und "cover" zeichnen, dann mit Filter weichzeichnen.
-  const small = document.createElement('canvas');
-  small.width = w;
-  small.height = h;
-  const sctx = small.getContext('2d')!;
-  const r = coverRect(image.width, image.height, w, h, 1.15);
-  sctx.drawImage(image, r.x, r.y, r.w, r.h);
+/**
+ * Unscharfer Hintergrund in 1/4-Auflösung. Bei Fotos einmal berechnet, bei Clips für jedes Bild neu
+ * (auf der kleinen Fläche ist das billig).
+ */
+export class BlurredBackground {
+  readonly canvas: HTMLCanvasElement;
+  private readonly small: HTMLCanvasElement;
+  private readonly sctx: CanvasRenderingContext2D;
+  private readonly octx: CanvasRenderingContext2D;
 
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
-  const octx = out.getContext('2d')!;
-  octx.filter = 'blur(10px) saturate(1.1)';
-  // Etwas größer zeichnen, damit die Ränder nach dem Weichzeichnen nicht transparent auslaufen.
-  octx.drawImage(small, -20, -20, w + 40, h + 40);
-  octx.filter = 'none';
-  octx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-  octx.fillRect(0, 0, w, h);
-  return out;
+  constructor() {
+    const w = VIDEO.width / 4;
+    const h = VIDEO.height / 4;
+    this.small = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    this.canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    this.sctx = this.small.getContext('2d')!;
+    this.octx = this.canvas.getContext('2d')!;
+  }
+
+  /** draw zeichnet die Quelle (Breite sw, Höhe sh) ins übergebene Rechteck. */
+  update(sw: number, sh: number, draw: (ctx: CanvasRenderingContext2D, r: Rect) => void): void {
+    const w = this.small.width;
+    const h = this.small.height;
+    // Erst klein und "cover" zeichnen, dann mit Filter weichzeichnen.
+    draw(this.sctx, coverRect(sw, sh, w, h, 1.15));
+    const octx = this.octx;
+    const small = this.small;
+    octx.filter = 'blur(10px) saturate(1.1)';
+    // Etwas größer zeichnen, damit die Ränder nach dem Weichzeichnen nicht transparent auslaufen.
+    octx.drawImage(small, -20, -20, w + 40, h + 40);
+    octx.filter = 'none';
+    octx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    octx.fillRect(0, 0, w, h);
+  }
 }
 
 export interface Rect {

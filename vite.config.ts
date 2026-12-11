@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Relative Basis: läuft unverändert auf GitHub Pages (Unterpfad) und Netlify (Root).
 export default defineConfig({
   base: './',
+  // Mediabunny ist groß, wird aber einmal offline zwischengespeichert.
+  build: { chunkSizeWarningLimit: 1000 },
   define: {
     __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')),
   },

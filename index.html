@@ -11,21 +11,21 @@
   <body>
     <header class="top">
       <h1>Törnclip</h1>
-      <p class="sub">Schritt 1: Fotos zu Video</p>
+      <p class="sub">Schritt 2: Fotos und Clips zu Video</p>
     </header>
 
     <main>
       <section class="card">
-        <h2>1. Fotos wählen</h2>
-        <label class="btn btn-primary" for="file-input">📷 Fotos hinzufügen</label>
-        <input id="file-input" type="file" accept="image/*" multiple hidden />
-        <p class="hint" id="count-hint">Noch keine Fotos. Empfohlen: 3 bis 10.</p>
+        <h2>1. Fotos und Clips wählen</h2>
+        <label class="btn btn-primary" for="file-input">📷 Fotos / Clips hinzufügen</label>
+        <input id="file-input" type="file" accept="image/*,video/*" multiple hidden />
+        <p class="hint" id="count-hint">Noch nichts gewählt. Empfohlen: 3 bis 10 Fotos oder Clips.</p>
         <ol id="photo-list" class="photo-list"></ol>
       </section>
 
       <section class="card">
         <h2>2. Video erstellen</h2>
-        <p class="hint" id="length-hint">Bis 30 Sekunden, Hochformat 1080 × 1920, ohne Ton.</p>
+        <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
         <div id="progress-box" class="progress-box" hidden>
           <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>

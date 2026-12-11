@@ -1,13 +1,11 @@
-/** Feste Videoparameter (Projektvorgabe: 9:16, 1080x1920, ca. 30 s, ohne Ton). */
+/** Feste Videoparameter (Projektvorgabe: 9:16, 1080x1920, ohne Ton). */
 export const VIDEO = {
   width: 1080,
   height: 1920,
   fps: 30,
-  /** Maximale Gesamtlänge in Sekunden. */
-  durationSec: 30,
-  /** Höchstens so lange wird ein Foto gezeigt; bei wenigen Fotos wird das Video kürzer. */
-  maxPhotoSec: 3,
-  /** Ziel-Bitrate in bit/s. 8 Mbit/s ergibt bei 30 s etwa 30 MB. */
+  /** So lange wird ein Foto gezeigt. Clips laufen in voller Länge, eine Obergrenze gibt es nicht. */
+  photoSec: 3,
+  /** Ziel-Bitrate in bit/s. 8 Mbit/s ergibt etwa 1 MB pro Sekunde Video. */
   bitrate: 8_000_000,
   /** Abstand der Keyframes in Sekunden. */
   keyFrameIntervalSec: 2,
@@ -17,3 +15,9 @@ export const VIDEO = {
 export const MAX_PHOTO_EDGE = 2400;
 
 export const MAX_ITEMS = 10;
+
+/**
+ * Ab diesem Seitenverhältnis (Breite/Höhe) wird eine Aufnahme nicht mehr auf 9:16 beschnitten,
+ * sondern vollständig auf unscharfem Hintergrund gezeigt. 9:16 = 0,5625, 3:4 = 0,75.
+ */
+export const FILL_MAX_ASPECT = 0.8;

@@ -2,53 +2,81 @@ import { VIDEO } from '../config';
 
 export interface Segment {
   index: number;
-  /** Start in Sekunden (inklusive Überblendung am Anfang). */
+  /** Start in Sekunden (Beginn der Einblendung). */
   start: number;
-  /** Ende in Sekunden (inklusive Überblendung am Ende). */
+  /** Ende in Sekunden (Ende der Ausblendung unter dem nächsten Bild). */
   end: number;
+  /** Dauer der Einblendung über das vorige Bild. */
+  fadeIn: number;
 }
 
 /** Dauer einer Überblendung in Sekunden. Platzhalter bis zur Übergangsbibliothek (Schritt 4). */
 export const CROSSFADE_SEC = 0.8;
 
-/** Anzeigedauer pro Foto: höchstens VIDEO.maxPhotoSec, zusammen höchstens VIDEO.durationSec. */
-export function photoSeconds(n: number): number {
-  return n > 0 ? Math.min(VIDEO.maxPhotoSec, VIDEO.durationSec / n) : 0;
+export interface TimelineItem {
+  kind: 'photo' | 'clip';
+  /** Bei Clips die Cliplänge, bei Fotos ignoriert. */
+  duration?: number;
 }
 
-/** Gesamtlänge des Videos für n Fotos. */
-export function totalSeconds(n: number): number {
-  return n * photoSeconds(n);
+/** Sichtbare Dauer eines Elements. Fotos: VIDEO.photoSec. Clips: volle Länge. */
+export function itemSeconds(it: TimelineItem): number {
+  return it.kind === 'clip' ? Math.max(0.1, it.duration ?? 0) : VIDEO.photoSec;
 }
 
 /**
- * Jedes Foto bekommt photoSeconds(n). Ein Foto bleibt noch CROSSFADE_SEC länger stehen,
- * während das nächste darüber eingeblendet wird. Das letzte Foto endet mit dem Video.
+ * Fotos: 3 s eigene Zeit, danach blendet das nächste Element darüber ein.
+ * Clips: laufen vollständig; das nächste Element blendet über die letzten Sekundenbruchteile ein,
+ * damit nichts vom Clip abgeschnitten wird.
  */
-export function buildTimeline(n: number): Segment[] {
-  const d = photoSeconds(n);
-  const total = totalSeconds(n);
-  const fade = Math.min(CROSSFADE_SEC, d / 2);
+export function buildTimeline(items: TimelineItem[]): Segment[] {
   const segs: Segment[] = [];
-  for (let i = 0; i < n; i++) {
-    const start = i * d;
-    segs.push({ index: i, start, end: i < n - 1 ? start + d + fade : total });
+  let start = 0;
+  let prevFadeOut = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const last = i === items.length - 1;
+    const own = itemSeconds(it);
+    const fadeIn = prevFadeOut;
+    // Überblendung nie länger als ein Drittel des kürzeren Elements.
+    const nextOwn = last ? 0 : itemSeconds(items[i + 1]);
+    const fadeOut = last ? 0 : Math.min(CROSSFADE_SEC, own / 3, nextOwn / 3);
+    // Ein Foto steht für die Ausblendung länger, ein Clip endet mit seiner letzten Aufnahme.
+    const len = it.kind === 'photo' ? own + fadeOut : own;
+    segs.push({ index: i, start, end: start + len, fadeIn });
+    start = start + len - fadeOut;
+    prevFadeOut = fadeOut;
   }
   return segs;
 }
 
-/** Welche Bilder sind zur Zeit t sichtbar, und mit welcher Deckkraft? */
-export function activeAt(segs: Segment[], t: number): { index: number; alpha: number; local: number }[] {
-  const out: { index: number; alpha: number; local: number }[] = [];
+export function totalSeconds(segs: Segment[]): number {
+  return segs.length ? segs[segs.length - 1].end : 0;
+}
+
+export interface Active {
+  index: number;
+  alpha: number;
+  /** Fortschritt 0..1 innerhalb des Segments. */
+  progress: number;
+  /** Sekunden seit Segmentbeginn. */
+  local: number;
+}
+
+/** Welche Elemente sind zur Zeit t sichtbar, und mit welcher Deckkraft? */
+export function activeAt(segs: Segment[], t: number): Active[] {
+  const out: Active[] = [];
   for (const s of segs) {
     if (t < s.start || t >= s.end) continue;
-    const local = (t - s.start) / (s.end - s.start); // 0..1 innerhalb des Segments
-    let alpha = 1;
-    if (s.index > 0 && t < s.start + CROSSFADE_SEC) alpha = (t - s.start) / CROSSFADE_SEC;
-    out.push({ index: s.index, alpha: smooth(alpha), local });
+    const local = t - s.start;
+    const alpha = s.fadeIn > 0 && local < s.fadeIn ? local / s.fadeIn : 1;
+    out.push({ index: s.index, alpha: smooth(alpha), progress: local / (s.end - s.start), local });
   }
-  // Letztes Bild bis zum Schluss stehen lassen (Rundungsreste).
-  if (out.length === 0 && segs.length > 0) out.push({ index: segs.length - 1, alpha: 1, local: 1 });
+  // Letztes Element bis zum Schluss stehen lassen (Rundungsreste).
+  if (out.length === 0 && segs.length > 0) {
+    const s = segs[segs.length - 1];
+    out.push({ index: s.index, alpha: 1, progress: 1, local: s.end - s.start });
+  }
   return out;
 }
 

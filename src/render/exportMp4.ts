@@ -72,7 +72,7 @@ export async function exportMp4(
     for (let i = 0; i < totalFrames; i++) {
       if (signal?.aborted) throw new ExportCancelled();
       const t = i * dt;
-      scene.draw(ctx, t);
+      await scene.draw(ctx, t);
       await source.add(t, dt); // wartet bei Rückstau des Encoders
       if (i % 5 === 0 || i === totalFrames - 1) {
         onProgress({ fraction: (i + 1) / totalFrames, frame: i + 1, totalFrames });
