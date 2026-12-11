@@ -1,9 +1,10 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { MAX_ITEMS } from './config';
+import { MAX_ITEMS, VIDEO } from './config';
 import { preparePhoto, type PreparedPhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
 import { Scene } from './render/scene';
+import { photoSeconds, totalSeconds } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 
 declare const __BUILD_TIME__: string;
@@ -20,6 +21,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const fileInput = $<HTMLInputElement>('file-input');
 const list = $<HTMLOListElement>('photo-list');
 const countHint = $<HTMLParagraphElement>('count-hint');
+const lengthHint = $<HTMLParagraphElement>('length-hint');
 const renderBtn = $<HTMLButtonElement>('render-btn');
 const progressBox = $<HTMLDivElement>('progress-box');
 const progressBar = $<HTMLDivElement>('progress-bar');
@@ -82,6 +84,14 @@ function renderList(): void {
   countHint.textContent =
     n === 0 ? 'Noch keine Fotos. Empfohlen: 3 bis 10.' : `${n} von ${MAX_ITEMS} Fotos. Reihenfolge mit ▲ ▼ ändern.`;
   renderBtn.disabled = n === 0 || busy;
+  lengthHint.textContent =
+    n === 0
+      ? `Höchstens ${VIDEO.maxPhotoSec} s pro Foto, bis ${VIDEO.durationSec} s, Hochformat 1080 × 1920, ohne Ton.`
+      : `Länge: ${fmtSec(totalSeconds(n))} s (${fmtSec(photoSeconds(n))} s pro Foto), Hochformat 1080 × 1920, ohne Ton.`;
+}
+
+function fmtSec(x: number): string {
+  return x.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 }
 
 function move(i: number, d: number): void {

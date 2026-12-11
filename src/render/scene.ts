@@ -1,14 +1,17 @@
 import { VIDEO } from '../config';
 import type { PreparedPhoto } from '../media/photo';
 import { drawPhoto } from './drawPhoto';
-import { activeAt, buildTimeline, type Segment } from './timeline';
+import { activeAt, buildTimeline, totalSeconds, type Segment } from './timeline';
 
 /** Zeichnet das Bild zur Zeit t. Unabhängig vom Export, damit später auch eine Vorschau möglich ist. */
 export class Scene {
   private readonly segs: Segment[];
+  /** Länge des Videos in Sekunden. */
+  readonly duration: number;
 
   constructor(private readonly photos: PreparedPhoto[]) {
     this.segs = buildTimeline(photos.length);
+    this.duration = totalSeconds(photos.length);
   }
 
   draw(ctx: CanvasRenderingContext2D, t: number): void {

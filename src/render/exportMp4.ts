@@ -66,7 +66,7 @@ export async function exportMp4(
   const t0 = performance.now();
   await output.start();
 
-  const totalFrames = Math.round(VIDEO.durationSec * VIDEO.fps);
+  const totalFrames = Math.round(scene.duration * VIDEO.fps);
   const dt = 1 / VIDEO.fps;
   try {
     for (let i = 0; i < totalFrames; i++) {

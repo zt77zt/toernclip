@@ -11,17 +11,28 @@ export interface Segment {
 /** Dauer einer Überblendung in Sekunden. Platzhalter bis zur Übergangsbibliothek (Schritt 4). */
 export const CROSSFADE_SEC = 0.8;
 
+/** Anzeigedauer pro Foto: höchstens VIDEO.maxPhotoSec, zusammen höchstens VIDEO.durationSec. */
+export function photoSeconds(n: number): number {
+  return n > 0 ? Math.min(VIDEO.maxPhotoSec, VIDEO.durationSec / n) : 0;
+}
+
+/** Gesamtlänge des Videos für n Fotos. */
+export function totalSeconds(n: number): number {
+  return n * photoSeconds(n);
+}
+
 /**
- * Teilt die Gesamtdauer gleichmäßig auf n Bilder auf. Benachbarte Bilder überlappen
- * um CROSSFADE_SEC, die Summe ergibt genau VIDEO.durationSec.
+ * Jedes Foto bekommt photoSeconds(n). Ein Foto bleibt noch CROSSFADE_SEC länger stehen,
+ * während das nächste darüber eingeblendet wird. Das letzte Foto endet mit dem Video.
  */
-export function buildTimeline(n: number, total: number = VIDEO.durationSec): Segment[] {
-  const fade = n > 1 ? CROSSFADE_SEC : 0;
-  const len = (total + (n - 1) * fade) / n;
+export function buildTimeline(n: number): Segment[] {
+  const d = photoSeconds(n);
+  const total = totalSeconds(n);
+  const fade = Math.min(CROSSFADE_SEC, d / 2);
   const segs: Segment[] = [];
   for (let i = 0; i < n; i++) {
-    const start = i * (len - fade);
-    segs.push({ index: i, start, end: start + len });
+    const start = i * d;
+    segs.push({ index: i, start, end: i < n - 1 ? start + d + fade : total });
   }
   return segs;
 }

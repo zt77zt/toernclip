@@ -3,7 +3,10 @@ export const VIDEO = {
   width: 1080,
   height: 1920,
   fps: 30,
+  /** Maximale Gesamtlänge in Sekunden. */
   durationSec: 30,
+  /** Höchstens so lange wird ein Foto gezeigt; bei wenigen Fotos wird das Video kürzer. */
+  maxPhotoSec: 3,
   /** Ziel-Bitrate in bit/s. 8 Mbit/s ergibt bei 30 s etwa 30 MB. */
   bitrate: 8_000_000,
   /** Abstand der Keyframes in Sekunden. */
