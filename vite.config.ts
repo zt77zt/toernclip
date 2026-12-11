@@ -31,9 +31,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,tsv}'],
-        // Ortsliste (ca. 1,7 MB) soll offline verfügbar sein
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,tsv,bin}'],
+        // Ortsliste und Kartendaten sollen offline verfügbar sein
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),
   ],

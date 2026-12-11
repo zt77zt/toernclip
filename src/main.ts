@@ -10,7 +10,7 @@ import { buildTimeline, totalSeconds, type TimelineItem } from './render/timelin
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
 import { RoutePanel } from './ui/routePanel';
-import { ROUTE_SEC } from './render/routeCard';
+import { prepareRouteMap, ROUTE_SEC } from './render/routeCard';
 import { nearestPlace } from './route/places';
 import type { RouteData } from './route/gpx';
 
@@ -166,7 +166,7 @@ dayFields.date.addEventListener('change', () => {
   routePanel.dateChanged();
 });
 
-$('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät · Ortsnamen: GeoNames (CC BY 4.0)`;
+$('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät · Ortsnamen: GeoNames (CC BY 4.0) · Karte: © OpenStreetMap-Mitwirkende (ODbL)`;
 
 fileInput.addEventListener('change', () => {
   const files = Array.from(fileInput.files ?? []).filter((f) => f.type.startsWith('image/') || isVideoFile(f) || f.type === '');
@@ -325,7 +325,11 @@ async function render(): Promise<void> {
     }
     if (hasTitle(day)) sceneItems.push({ kind: 'title', info: day });
     const route = routePanel.getRoute();
-    if (route) sceneItems.push({ kind: 'route', route, info: day });
+    if (route) {
+      setProgress(0, 'Karte wird vorbereitet …');
+      await prepareRouteMap(route).catch((err) => console.warn('Karte nicht verfügbar:', err));
+      sceneItems.push({ kind: 'route', route, info: day });
+    }
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
       const it = items[i];

@@ -1,5 +1,6 @@
 import { VIDEO } from '../config';
 import { formatDurationHm, formatNm, type RouteData } from '../route/gpx';
+import { landTiles } from '../route/land';
 import type { DayInfo } from './cards';
 import { drawCardBackground, routeLabel } from './cards';
 import { font } from './text';
@@ -17,7 +18,14 @@ interface Prepared {
   pts: { x: number; y: number }[];
   cum: number[];
   total: number;
+  /** Geo -> Bild */
+  project: (lon: number, lat: number) => { x: number; y: number };
+  /** Bild -> Geo */
+  unproject: (x: number, y: number) => { lon: number; lat: number };
 }
+
+/** Vorberechneter Kartenhintergrund je Route (Land und Wasser). */
+const maps = new WeakMap<RouteData, HTMLCanvasElement>();
 
 const cache = new WeakMap<RouteData, Prepared>();
 
@@ -49,9 +57,11 @@ function prepare(route: RouteData): Prepared {
   const ox = box.x + (box.w - (maxX - minX) * s) / 2;
   const oy = box.y + (box.h - (maxY - minY) * s) / 2;
   const pts = xs.map((x, i) => ({ x: ox + (x - minX) * s, y: oy + (maxY - ys[i]) * s }));
+  const project = (lon: number, lat: number) => ({ x: ox + (lon * kx - minX) * s, y: oy + (maxY - lat) * s });
+  const unproject = (x: number, y: number) => ({ lon: ((x - ox) / s + minX) / kx, lat: maxY - (y - oy) / s });
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-  const prep = { pts, cum, total: cum[cum.length - 1] || 1 };
+  const prep = { pts, cum, total: cum[cum.length - 1] || 1, project, unproject };
   cache.set(route, prep);
   return prep;
 }
@@ -97,9 +107,98 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.restore();
 }
 
+const SEA_TOP = '#0d2a45';
+const SEA_BOTTOM = '#071827';
+const LAND = '#2c4a3e';
+const COAST = 'rgba(220, 230, 210, 0.55)';
+
+/**
+ * Lädt die Landflächen im sichtbaren Bereich und zeichnet den Kartenhintergrund einmal vor.
+ * Ohne Kartendaten (z. B. außerhalb Europas) bleibt der schlichte Hintergrund.
+ */
+export async function prepareRouteMap(route: RouteData): Promise<boolean> {
+  if (maps.has(route)) return true;
+  const W = VIDEO.width;
+  const H = VIDEO.height;
+  const p = prepare(route);
+  const a = p.unproject(0, 0);
+  const b = p.unproject(W, H);
+  const tiles = await landTiles(Math.min(a.lon, b.lon), Math.min(a.lat, b.lat), Math.max(a.lon, b.lon), Math.max(a.lat, b.lat));
+  if (tiles.length === 0) return false;
+
+  const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, SEA_TOP);
+  g.addColorStop(1, SEA_BOTTOM);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Land je Kachel füllen (evenodd: Seen bleiben Wasser); dünner Rand in Landfarbe gegen Haarfugen
+  for (const t of tiles) {
+    const path = new Path2D();
+    for (const r of t.rings) {
+      for (let i = 0; i < r.length; i += 2) {
+        const q = p.project(r[i], r[i + 1]);
+        if (i === 0) path.moveTo(q.x, q.y);
+        else path.lineTo(q.x, q.y);
+      }
+      path.closePath();
+    }
+    ctx.fillStyle = LAND;
+    ctx.fill(path, 'evenodd');
+    ctx.strokeStyle = LAND;
+    ctx.lineWidth = 1.5;
+    ctx.stroke(path);
+  }
+  // Küstenlinie: alle Kanten außer denen auf Kachelrändern
+  ctx.strokeStyle = COAST;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  const coast = new Path2D();
+  for (const t of tiles) {
+    const onEdge = (x: number, y: number) => x === t.lon0 || x === t.lon0 + 1 || y === t.lat0 || y === t.lat0 + 1;
+    for (const r of t.rings) {
+      const n = r.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const x1 = r[i * 2], y1 = r[i * 2 + 1], x2 = r[j * 2], y2 = r[j * 2 + 1];
+        if ((x1 === x2 && (x1 === t.lon0 || x1 === t.lon0 + 1)) || (y1 === y2 && (y1 === t.lat0 || y1 === t.lat0 + 1))) continue;
+        if (onEdge(x1, y1) && onEdge(x2, y2) && (x1 === x2 || y1 === y2)) continue;
+        const q1 = p.project(x1, y1);
+        const q2 = p.project(x2, y2);
+        coast.moveTo(q1.x, q1.y);
+        coast.lineTo(q2.x, q2.y);
+      }
+    }
+  }
+  ctx.stroke(coast);
+
+  // oben und unten abdunkeln, damit Schrift lesbar bleibt
+  const top = ctx.createLinearGradient(0, 0, 0, 340);
+  top.addColorStop(0, 'rgba(6, 18, 31, 0.85)');
+  top.addColorStop(1, 'rgba(6, 18, 31, 0)');
+  ctx.fillStyle = top;
+  ctx.fillRect(0, 0, W, 340);
+  const bot = ctx.createLinearGradient(0, H - 520, 0, H);
+  bot.addColorStop(0, 'rgba(6, 18, 31, 0)');
+  bot.addColorStop(1, 'rgba(6, 18, 31, 0.9)');
+  ctx.fillStyle = bot;
+  ctx.fillRect(0, H - 520, W, 520);
+
+  maps.set(route, c);
+  return true;
+}
+
 export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, info: DayInfo, local: number): void {
   const W = VIDEO.width;
-  drawCardBackground(ctx, local);
+  const H = VIDEO.height;
+  const map = maps.get(route);
+  if (map) {
+    ctx.drawImage(map, 0, 0, W, H);
+  } else {
+    drawCardBackground(ctx, local);
+  }
   const base = ctx.globalAlpha;
 
   // feines Gitter wie auf einer Seekarte
@@ -235,6 +334,17 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
       ctx.fillStyle = MUTED;
       ctx.fillText(`${formatDurationHm(route.durationSec)} unterwegs`, W / 2, y + 116);
     }
+    ctx.restore();
+  }
+
+  if (map) {
+    ctx.save();
+    ctx.globalAlpha = base * 0.7;
+    ctx.font = font(500, 24);
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('Karte: © OpenStreetMap-Mitwirkende', W - 30, H - 24);
     ctx.restore();
   }
 }
