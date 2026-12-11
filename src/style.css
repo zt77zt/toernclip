@@ -92,3 +92,24 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .gpx-meta { display: grid; gap: 8px; min-width: 0; font-size: 0.95rem; }
 .gpx-meta select { min-height: 44px; border-radius: 10px; border: 1px solid #2c5378; background: #12304d; color: var(--fg); font: inherit; }
 .btn.small { min-height: 44px; font-size: 0.9rem; margin-top: 0; }
+
+.statusbar { position: sticky; bottom: 0; z-index: 10; padding: 0 12px; max-width: 640px; margin: 0 auto; }
+.statusbar > * { background: #1b3d5f; border-radius: 16px; padding: 12px 16px; margin: 0 0 10px; box-shadow: 0 -4px 20px rgba(0,0,0,0.4); }
+.statusbar .error { background: #4a1f28; }
+.save-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid #2c5378; }
+.save-box h3 { margin: 0 0 4px; font-size: 1.05rem; }
+select { font: inherit; }
+#save-toern, #toern-select { display: block; width: 100%; margin-top: 6px; min-height: 52px; border-radius: 12px; border: 1px solid #2c5378;
+  background: #0e2740; color: var(--fg); padding: 0 12px; font-size: 1rem; }
+#save-new-name { margin-top: 10px; }
+.row-new { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; align-items: center; }
+.row-new .btn { width: auto; padding: 0 16px; }
+.toern-days { margin-top: 12px; }
+.toern-day { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; background: #0e2740; border-radius: 12px; padding: 8px 8px 8px 12px; }
+.toern-day .meta { min-width: 0; }
+.toern-day .num { font-weight: 700; }
+.toern-day .name { color: var(--muted); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 400; }
+.check { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-weight: 600; min-height: 48px; }
+.check input { width: 26px; height: 26px; accent-color: var(--accent); flex: none; }
+details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min-height: 40px; display: flex; align-items: center; }

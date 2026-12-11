@@ -12,7 +12,12 @@ import { TransitionsPanel } from './ui/transitionsPanel';
 import { RoutePanel } from './ui/routePanel';
 import { prepareRouteMap, ROUTE_SEC } from './render/routeCard';
 import { nearestPlace } from './route/places';
-import type { RouteData } from './route/gpx';
+import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
+import { contactLine, loadSkipper, saveSkipper, toernShareText, type SkipperSettings } from './skipper';
+import { requestPersistence, saveDay, type DayFilm } from './store/db';
+import { ToernPanel } from './ui/toernPanel';
+import { fitMusic } from './media/music';
+import { formatDateRangeDe } from './render/cards';
 
 declare const __BUILD_TIME__: string;
 
@@ -55,6 +60,41 @@ const resultVideo = $<HTMLVideoElement>('result-video');
 const resultInfo = $<HTMLParagraphElement>('result-info');
 const shareBtn = $<HTMLButtonElement>('share-btn');
 const downloadBtn = $<HTMLButtonElement>('download-btn');
+const resultTitle = $('result-title');
+const saveBox = $('save-box');
+const saveBtn = $<HTMLButtonElement>('save-btn');
+const saveStatus = $('save-status');
+const toernRenderBtn = $<HTMLButtonElement>('toern-render-btn');
+
+// ---- Skipper-Einstellungen ----
+let skipper: SkipperSettings = loadSkipper();
+const skFields = {
+  name: $<HTMLInputElement>('sk-name'),
+  email: $<HTMLInputElement>('sk-email'),
+  website: $<HTMLInputElement>('sk-website'),
+  paypalMe: $<HTMLInputElement>('sk-paypal'),
+  thanksUrl: $<HTMLInputElement>('sk-thanks-url'),
+};
+const skContact = $<HTMLInputElement>('sk-contact');
+for (const [k, el] of Object.entries(skFields) as [keyof typeof skFields, HTMLInputElement][]) {
+  el.value = skipper[k];
+  el.addEventListener('input', () => {
+    skipper = { ...skipper, [k]: el.value };
+    saveSkipper(skipper);
+  });
+}
+skContact.checked = skipper.contactInDayFilms;
+skContact.addEventListener('change', () => {
+  skipper = { ...skipper, contactInDayFilms: skContact.checked };
+  saveSkipper(skipper);
+});
+
+/** Was gerade im Ergebnis-Bereich gezeigt wird. */
+type ResultKind =
+  | { kind: 'day'; day: DayInfo; route: RouteData | null; durationSec: number }
+  | { kind: 'toern'; name: string }
+  | { kind: 'saved' };
+let resultKind: ResultKind = { kind: 'saved' };
 
 const transitions = new TransitionsPanel(
   $('style-buttons'),
@@ -114,6 +154,33 @@ async function suggestPlaces(route: RouteData): Promise<void> {
     console.warn('Ortsvorschlag nicht möglich:', err);
   }
 }
+
+const toernPanel = new ToernPanel(
+  {
+    select: $<HTMLSelectElement>('toern-select'),
+    newBox: $('toern-new'),
+    newName: $<HTMLInputElement>('toern-new-name'),
+    newBtn: $<HTMLButtonElement>('toern-new-btn'),
+    days: $<HTMLOListElement>('toern-days'),
+    info: $('toern-info'),
+    musicInput: $<HTMLInputElement>('music-input'),
+    musicBox: $('music-box'),
+    musicName: $('music-name'),
+    musicRemove: $<HTMLButtonElement>('music-remove'),
+    thanks: $<HTMLInputElement>('thanks-toggle'),
+    renderBtn: toernRenderBtn,
+    deleteBtn: $<HTMLButtonElement>('toern-delete'),
+    saveSelect: $<HTMLSelectElement>('save-toern'),
+    saveNewName: $<HTMLInputElement>('save-new-name'),
+  },
+  (d) => showSaved(d),
+  (on) => {
+    skipper = { ...skipper, thanksInToernFilm: on };
+    saveSkipper(skipper);
+  },
+);
+toernPanel.setThanks(skipper.thanksInToernFilm);
+void toernPanel.refresh();
 
 let items: Item[] = [];
 let nextId = 1;
@@ -340,7 +407,9 @@ async function render(): Promise<void> {
           : { kind: 'clip', clip: await ClipReader.open(it.file), caption },
       );
     }
-    if (hasEnd(day)) sceneItems.push({ kind: 'end', info: day });
+    if (hasEnd(day)) {
+      sceneItems.push({ kind: 'end', info: day, contact: skipper.contactInDayFilms ? contactLine(skipper) : '' });
+    }
     const scene = new Scene(sceneItems, transitions.sceneCuts());
     const res = await exportMp4(
       scene,
@@ -349,9 +418,11 @@ async function render(): Promise<void> {
           p.fraction,
           `Video wird erstellt … ${Math.round(p.fraction * 100)} % (${fmtDuration(p.frame / VIDEO.fps)} von ${fmtDuration(scene.duration)})`,
         ),
-      abort.signal,
+      { signal: abort.signal },
     );
-    showResult(res.blob, res.codec, res.seconds, day.date);
+    resultKind = { kind: 'day', day, route: route ?? null, durationSec: scene.duration };
+    const stamp = /^\d{4}-\d{2}-\d{2}$/.test(day.date) ? day.date : todayIso();
+    showResult(res.blob, `toernclip-${stamp}.mp4`, `${res.codec.toUpperCase()} · erstellt in ${Math.round(res.seconds)} s`);
   } catch (err) {
     if (err instanceof ExportCancelled) {
       showError('Abgebrochen.');
@@ -372,23 +443,150 @@ async function render(): Promise<void> {
   }
 }
 
-function showResult(blob: Blob, codec: string, seconds: number, date: string): void {
-  const stamp = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso();
-  resultFile = new File([blob], `toernclip-${stamp}.mp4`, { type: 'video/mp4' });
+function showResult(blob: Blob, name: string, extra: string): void {
+  resultFile = blob instanceof File && blob.name === name ? blob : new File([blob], name, { type: 'video/mp4' });
   if (resultUrl) URL.revokeObjectURL(resultUrl);
   resultUrl = URL.createObjectURL(resultFile);
   resultVideo.src = resultUrl;
   const mb = (blob.size / 1024 / 1024).toFixed(1);
-  resultInfo.textContent = `${resultFile.name} · ${mb} MB · ${codec.toUpperCase()} · erstellt in ${Math.round(seconds)} s`;
+  resultInfo.textContent = `${resultFile.name} · ${mb} MB${extra ? ' · ' + extra : ''}`;
   shareBtn.hidden = !canShareFile(resultFile);
+  resultTitle.textContent =
+    resultKind.kind === 'toern' ? '✨ Gesamtfilm fertig' : resultKind.kind === 'day' ? '5. Fertig' : '▶ Gespeicherter Tagesfilm';
+  saveBox.hidden = resultKind.kind !== 'day';
+  saveStatus.textContent = '';
+  saveBtn.disabled = false;
   resultCard.hidden = false;
   resultCard.scrollIntoView({ behavior: 'smooth' });
+}
+
+function showSaved(d: DayFilm): void {
+  resultKind = { kind: 'saved' };
+  showResult(d.video, `toernclip-${d.date}.mp4`, [d.start, d.dest].filter(Boolean).join(' → '));
+}
+
+saveBtn.addEventListener('click', async () => {
+  if (resultKind.kind !== 'day' || !resultFile) return;
+  const rk = resultKind;
+  saveBtn.disabled = true;
+  saveStatus.textContent = 'Wird gespeichert …';
+  try {
+    const toern = await toernPanel.toernForSaving();
+    await requestPersistence();
+    const { replaced } = await saveDay({
+      toernId: toern.id,
+      date: rk.day.date || todayIso(),
+      start: rk.day.start.trim(),
+      dest: rk.day.dest.trim(),
+      bay: rk.day.bay.trim(),
+      route: rk.route,
+      durationSec: rk.durationSec,
+      sizeBytes: resultFile.size,
+      video: resultFile,
+    });
+    saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
+    await toernPanel.refresh();
+  } catch (err) {
+    saveBtn.disabled = false;
+    saveStatus.textContent = `Speichern fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
+  }
+});
+
+toernRenderBtn.addEventListener('click', () => void renderToern());
+
+/** Gesamtfilm: Törn-Titel, Gesamtroute, alle Tagesfilme chronologisch, optional Dankeschön und Musik. */
+async function renderToern(): Promise<void> {
+  const toern = toernPanel.currentToern();
+  const days = toernPanel.days();
+  if (busy || !toern || days.length === 0) return;
+  hideError();
+  setBusy(true);
+  resultCard.hidden = true;
+  progressBox.hidden = false;
+  setProgress(0, 'Gesamtfilm wird vorbereitet …');
+  abort = new AbortController();
+  const release = await keepAwake();
+  let sceneItems: SceneItem[] = [];
+  try {
+    if (!(await pickCodec())) throw new Error('Dieses Gerät kann kein Video kodieren.');
+    const first = days[0];
+    const last = days[days.length - 1];
+    const blank: DayInfo = { date: first.date, start: '', dest: '', bay: '', dayText: '' };
+    sceneItems.push({ kind: 'titleText', top: formatDateRangeDe(first.date, last.date), main: toern.name });
+    const routes = days.map((d) => d.route).filter((r): r is RouteData => !!r && r.points.length >= 2);
+    if (routes.length) {
+      const merged = mergeRoutes(routes);
+      setProgress(0, 'Karte wird vorbereitet …');
+      await prepareRouteMap(merged.route).catch((err) => console.warn('Karte nicht verfügbar:', err));
+      const drawSec = Math.min(9, 3 + routes.length * 0.6);
+      sceneItems.push({
+        kind: 'route',
+        route: merged.route,
+        info: blank,
+        seconds: drawSec + 2.5,
+        opts: {
+          headline: 'Unser Törn',
+          startLabel: first.start,
+          endLabel: last.dest,
+          statsSub: `${days.length} ${days.length === 1 ? 'Tag' : 'Tage'} auf See`,
+          dayEnds: merged.dayEnds,
+          drawSec,
+        },
+      });
+    }
+    for (let i = 0; i < days.length; i++) {
+      setProgress(0, `Tagesfilm ${i + 1} von ${days.length} wird geöffnet …`);
+      sceneItems.push({ kind: 'clip', clip: await ClipReader.open(days[i].video) });
+    }
+    if (toernPanel.thanksOn) sceneItems.push({ kind: 'thanks', skipper });
+    const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: 0.8 }));
+    const scene = new Scene(sceneItems, cuts);
+
+    let audio: AudioBuffer | null = null;
+    const music = toernPanel.musicFile;
+    if (music) {
+      setProgress(0, 'Musik wird angepasst …');
+      audio = await fitMusic(music, scene.duration);
+    }
+    const res = await exportMp4(
+      scene,
+      (p) =>
+        setProgress(
+          p.fraction,
+          `Gesamtfilm wird erstellt … ${Math.round(p.fraction * 100)} % (${fmtDuration(p.frame / VIDEO.fps)} von ${fmtDuration(scene.duration)})`,
+        ),
+      { signal: abort.signal, audio, target: 'disk' },
+    );
+    resultKind = { kind: 'toern', name: toern.name };
+    const safe = toern.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'toern';
+    const total = routes.length ? formatNm(routes.reduce((n, r) => n + r.distanceNm, 0)) : '';
+    showResult(
+      res.blob,
+      `toernclip-${safe}.mp4`,
+      [res.codec.toUpperCase(), res.audioCodec ? `Musik ${res.audioCodec.toUpperCase()}` : 'ohne Ton', total, `erstellt in ${Math.round(res.seconds)} s`]
+        .filter(Boolean)
+        .join(' · '),
+    );
+  } catch (err) {
+    if (err instanceof ExportCancelled) showError('Abgebrochen.');
+    else {
+      console.error(err);
+      showError(`Fehler: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } finally {
+    for (const it of sceneItems) if (it.kind === 'clip') await it.clip.close();
+    sceneItems = [];
+    release();
+    abort = null;
+    progressBox.hidden = true;
+    setBusy(false);
+  }
 }
 
 shareBtn.addEventListener('click', async () => {
   if (!resultFile) return;
   try {
-    await shareFile(resultFile);
+    await shareFile(resultFile, resultKind.kind === 'toern' ? toernShareText(skipper, resultKind.name) : undefined);
   } catch (err) {
     showError(`Teilen fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -402,6 +600,7 @@ function setBusy(b: boolean): void {
   for (const el of Object.values(dayFields)) el.disabled = b;
   transitions.setDisabled(b);
   routePanel.setDisabled(b);
+  toernPanel.setDisabled(b);
 }
 
 function setProgress(fraction: number, text: string): void {

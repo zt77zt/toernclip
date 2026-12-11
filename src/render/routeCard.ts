@@ -190,7 +190,27 @@ export async function prepareRouteMap(route: RouteData): Promise<boolean> {
   return true;
 }
 
-export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, info: DayInfo, local: number): void {
+/** Abweichungen für die Gesamtroute eines Törns. */
+export interface RouteCardOptions {
+  headline?: string;
+  startLabel?: string;
+  endLabel?: string;
+  /** Zeile unter den Seemeilen, z. B. "in 12 Tagen" */
+  statsSub?: string;
+  /** Punktindizes, an denen ein Tag endet (kleine Markierungen) */
+  dayEnds?: number[];
+  /** Dauer der Linienanimation in Sekunden */
+  drawSec?: number;
+}
+
+export function drawRouteCard(
+  ctx: CanvasRenderingContext2D,
+  route: RouteData,
+  info: DayInfo,
+  local: number,
+  opts: RouteCardOptions = {},
+): void {
+  const drawSec = opts.drawSec ?? DRAW_SEC;
   const W = VIDEO.width;
   const H = VIDEO.height;
   const map = maps.get(route);
@@ -226,7 +246,7 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
   ctx.globalAlpha = base * smooth(local / 0.5);
   ctx.font = font(600, 46);
   ctx.fillStyle = ACCENT;
-  const head = routeLabel(info) || 'Route des Tages';
+  const head = opts.headline ?? (routeLabel(info) || 'Route des Tages');
   ctx.fillText(head, W / 2, 170, W - 160);
   // Nordpfeil
   ctx.translate(W - 110, 300);
@@ -243,7 +263,7 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
   ctx.restore();
 
   const p = prepare(route);
-  const f = easeInOut(Math.min(1, Math.max(0, (local - DRAW_START) / DRAW_SEC)));
+  const f = easeInOut(Math.min(1, Math.max(0, (local - DRAW_START) / drawSec)));
 
   // ganze Route schwach als Vorahnung
   ctx.save();
@@ -287,8 +307,23 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
   ctx.strokeStyle = '#0b1f33';
   ctx.lineWidth = 6;
   ctx.stroke();
-  label(ctx, info.start.trim(), s0.x, s0.y, '#ffffff');
+  label(ctx, opts.startLabel ?? info.start.trim(), s0.x, s0.y, '#ffffff');
   ctx.restore();
+
+  // Tagesetappen: kleine Punkte, sobald die Linie sie erreicht
+  if (opts.dayEnds?.length) {
+    ctx.save();
+    for (const idx of opts.dayEnds.slice(0, -1)) {
+      const q = p.pts[idx];
+      if (!q || p.cum[idx] > f * p.total) continue;
+      ctx.globalAlpha = base;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Boot an der Spitze
   if (f > 0 && f < 1) {
@@ -303,7 +338,7 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
 
   // Ziel erscheint, wenn die Linie ankommt
   const end = p.pts[p.pts.length - 1];
-  const arrive = smooth((local - DRAW_START - DRAW_SEC) / 0.4);
+  const arrive = smooth((local - DRAW_START - drawSec) / 0.4);
   if (arrive > 0) {
     ctx.save();
     ctx.globalAlpha = base * arrive;
@@ -314,12 +349,12 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 6;
     ctx.stroke();
-    label(ctx, info.dest.trim(), end.x, end.y, ACCENT);
+    label(ctx, opts.endLabel ?? info.dest.trim(), end.x, end.y, ACCENT);
     ctx.restore();
   }
 
   // Zahlen unten
-  const stats = smooth((local - DRAW_START - DRAW_SEC * 0.6) / 0.6);
+  const stats = smooth((local - DRAW_START - drawSec * 0.6) / 0.6);
   if (stats > 0) {
     ctx.save();
     ctx.globalAlpha = base * stats;
@@ -329,10 +364,11 @@ export function drawRouteCard(ctx: CanvasRenderingContext2D, route: RouteData, i
     ctx.fillStyle = '#ffffff';
     const y = 1540 + (1 - stats) * 20;
     ctx.fillText(formatNm(route.distanceNm), W / 2, y);
-    if (route.durationSec) {
+    const sub = opts.statsSub ?? (route.durationSec ? `${formatDurationHm(route.durationSec)} unterwegs` : '');
+    if (sub) {
       ctx.font = font(500, 44);
       ctx.fillStyle = MUTED;
-      ctx.fillText(`${formatDurationHm(route.durationSec)} unterwegs`, W / 2, y + 116);
+      ctx.fillText(sub, W / 2, y + 116);
     }
     ctx.restore();
   }

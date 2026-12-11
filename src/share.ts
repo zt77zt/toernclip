@@ -3,9 +3,9 @@ export function canShareFile(file: File): boolean {
   return typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
 }
 
-export async function shareFile(file: File): Promise<'shared' | 'dismissed'> {
+export async function shareFile(file: File, text?: string): Promise<'shared' | 'dismissed'> {
   try {
-    await navigator.share({ files: [file], title: file.name });
+    await navigator.share(text ? { files: [file], title: file.name, text } : { files: [file], title: file.name });
     return 'shared';
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return 'dismissed';

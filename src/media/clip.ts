@@ -17,16 +17,16 @@ export function isVideoFile(file: File): boolean {
   return file.type.startsWith('video/') || (file.type === '' && VIDEO_EXT.test(file.name));
 }
 
-async function openTrack(file: File): Promise<{ input: Input; track: InputVideoTrack }> {
+async function openTrack(file: Blob, name = file instanceof File ? file.name : 'Video'): Promise<{ input: Input; track: InputVideoTrack }> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
   if (!track) {
     input.dispose();
-    throw new Error(`„${file.name}“ enthält keine Videospur.`);
+    throw new Error(`„${name}“ enthält keine Videospur.`);
   }
   if (!(await track.canDecode())) {
     input.dispose();
-    throw new Error(`„${file.name}“ kann auf diesem Gerät nicht dekodiert werden (${track.codec ?? 'unbekannter Codec'}).`);
+    throw new Error(`„${name}“ kann auf diesem Gerät nicht dekodiert werden (${track.codec ?? 'unbekannter Codec'}).`);
   }
   return { input, track };
 }
@@ -77,7 +77,7 @@ export class ClipReader {
     this.fillsFrame = width / height <= FILL_MAX_ASPECT;
   }
 
-  static async open(file: File): Promise<ClipReader> {
+  static async open(file: Blob): Promise<ClipReader> {
     const { input, track } = await openTrack(file);
     const t0 = await track.getFirstTimestamp();
     const end = await track.computeDuration();

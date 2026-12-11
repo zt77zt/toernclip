@@ -161,6 +161,29 @@ export function buildRoute(day: GpxDay): RouteData {
   };
 }
 
+/** Fügt die Routen mehrerer Tage chronologisch zusammen (für die Gesamtroute). */
+export function mergeRoutes(routes: RouteData[]): { route: RouteData; dayEnds: number[] } {
+  const points: [number, number][] = [];
+  const dayEnds: number[] = [];
+  let dist = 0;
+  let dur = 0;
+  let hasDur = false;
+  for (const r of routes) {
+    if (r.points.length < 2) continue;
+    points.push(...r.points);
+    dayEnds.push(points.length - 1);
+    dist += r.distanceNm;
+    if (r.durationSec !== null) {
+      dur += r.durationSec;
+      hasDur = true;
+    }
+  }
+  return {
+    route: { date: routes[0]?.date ?? '', points, distanceNm: dist, durationSec: hasDur ? dur : null },
+    dayEnds,
+  };
+}
+
 export function formatNm(nm: number): string {
   return `${nm.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} sm`;
 }

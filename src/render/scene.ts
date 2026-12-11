@@ -4,10 +4,12 @@ import type { ClipReader } from '../media/clip';
 import type { PreparedPhoto } from '../media/photo';
 import { getTransition, type TransitionDef } from '../transitions';
 import { drawCaption } from './caption';
-import { drawEndCard, drawTitleCard, endSeconds, TITLE_SEC, type DayInfo } from './cards';
+import { drawEndCard, drawTitleCard, drawTitleText, endSeconds, TITLE_SEC, type DayInfo } from './cards';
+import { drawThanksCard, THANKS_SEC } from './thanksCard';
+import type { SkipperSettings } from '../skipper';
 import { drawClipFrame } from './drawClip';
 import { drawPhoto } from './drawPhoto';
-import { drawRouteCard, ROUTE_SEC } from './routeCard';
+import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
@@ -15,8 +17,10 @@ export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
   | { kind: 'clip'; clip: ClipReader; caption?: string }
   | { kind: 'title'; info: DayInfo }
-  | { kind: 'route'; route: RouteData; info: DayInfo }
-  | { kind: 'end'; info: DayInfo };
+  | { kind: 'titleText'; top: string; main: string }
+  | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
+  | { kind: 'end'; info: DayInfo; contact?: string }
+  | { kind: 'thanks'; skipper: SkipperSettings };
 
 export interface SceneCut {
   /** Kennung aus der Übergangsbibliothek. */
@@ -32,9 +36,12 @@ export function timelineItem(it: SceneItem): TimelineItem {
     case 'clip':
       return { kind: 'clip', duration: it.clip.duration };
     case 'title':
+    case 'titleText':
       return { kind: 'still', duration: TITLE_SEC };
     case 'route':
-      return { kind: 'still', duration: ROUTE_SEC };
+      return { kind: 'still', duration: it.seconds ?? ROUTE_SEC };
+    case 'thanks':
+      return { kind: 'still', duration: THANKS_SEC };
     case 'end':
       return { kind: 'still', duration: endSeconds(it.info) };
   }
@@ -119,11 +126,17 @@ export class Scene {
       case 'title':
         drawTitleCard(ctx, it.info, a.local);
         break;
+      case 'titleText':
+        drawTitleText(ctx, it.top, it.main, a.local);
+        break;
       case 'route':
-        drawRouteCard(ctx, it.route, it.info, a.local);
+        drawRouteCard(ctx, it.route, it.info, a.local, it.opts);
+        break;
+      case 'thanks':
+        drawThanksCard(ctx, it.skipper, a.local);
         break;
       case 'end':
-        drawEndCard(ctx, it.info, a.local);
+        drawEndCard(ctx, it.info, a.local, it.contact);
         break;
     }
     if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {

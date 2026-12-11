@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "mediabunny": "^1.66.7"
+    "mediabunny": "^1.66.7",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "all-the-cities": "^3.1.0",

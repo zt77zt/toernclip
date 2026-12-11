@@ -3,7 +3,15 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
-## Stand: Schritt 5 – GPX-Route
+## Stand: Schritt 6 – Gesamtfilm
+- Tagesfilme werden auf dem Gerät gespeichert (IndexedDB) und Törns zugeordnet; pro Datum ein Film (neuer ersetzt alten)
+- Gesamtfilm: Törn-Titel mit Zeitraum, Gesamtroute aller Tage (Karte, Etappenpunkte, Seemeilen), Tagesfilme chronologisch
+- Optional Musik: wird auf Filmlänge gekürzt oder mit Überblendung wiederholt, ein-/ausgeblendet (AAC, sonst Opus)
+- Optional Dankeschön-Abspann mit QR-Code zur Dankeseite `danke/index.html` (paypal.me, Kontakt); Link auch im Teilen-Text
+- Großer Film wird direkt in den privaten Gerätespeicher (OPFS) geschrieben, nicht in den Arbeitsspeicher
+- Einstellungen „Skipper und Abspann“ (Name, Kontakt, PayPal.me, Dankeseite, Kontakthinweis in Tagesfilmen, standardmäßig aus)
+
+## Schritt 5 – GPX-Route
 - GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt
 - Punkte werden ausgedünnt (GPS-Zittern < 10 m, Douglas-Peucker, max. ~1500 Punkte); Strecke in Seemeilen, Dauer
 - Nach dem Titel: animierte Routenlinie auf schlichtem Hintergrund mit Start/Ziel, Nordpfeil, Seemeilen (5,5 s)

@@ -21,6 +21,22 @@ export function formatDateDe(iso: string): string {
   return new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 }
 
+/** "9.–15. Oktober 2026" bzw. "28. Sept. – 4. Okt. 2026" */
+export function formatDateRangeDe(fromIso: string, toIso: string): string {
+  const p = (iso: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
+  const a = p(fromIso);
+  const b = p(toIso);
+  if (!a) return '';
+  const long = (d: Date) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
+  if (!b || fromIso === toIso) return long(a);
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return `${a.getDate()}.–${long(b)}`;
+  const short = (d: Date) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' }).format(d);
+  return `${short(a)} – ${a.getFullYear() === b.getFullYear() ? short(b) + ' ' + b.getFullYear() : long(b)}`;
+}
+
 export function routeLabel(info: DayInfo): string {
   const s = info.start.trim();
   const z = info.dest.trim();
@@ -77,11 +93,14 @@ function enter(local: number, delay: number): { a: number; dy: number } {
 }
 
 export function drawTitleCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number): void {
+  drawTitleText(ctx, formatDateDe(info.date), routeLabel(info), local);
+}
+
+/** Titelbild: kleine Zeile oben (z. B. Datum), große Zeile darunter (z. B. Start → Ziel oder Törnname). */
+export function drawTitleText(ctx: CanvasRenderingContext2D, date: string, route: string, local: number): void {
   const W = VIDEO.width;
   const H = VIDEO.height;
   drawCardBackground(ctx, local);
-  const date = formatDateDe(info.date);
-  const route = routeLabel(info);
   const maxW = W - 2 * 100;
 
   const r = route ? fitText(ctx, route, 800, maxW, 4, 110, 64) : { lines: [], size: 0 };
@@ -113,7 +132,7 @@ export function drawTitleCard(ctx: CanvasRenderingContext2D, info: DayInfo, loca
   ctx.restore();
 }
 
-export function drawEndCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number): void {
+export function drawEndCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number, contact = ''): void {
   const W = VIDEO.width;
   const H = VIDEO.height;
   drawCardBackground(ctx, local);
@@ -153,6 +172,13 @@ export function drawEndCard(ctx: CanvasRenderingContext2D, info: DayInfo, local:
     ctx.font = font(400, t.size);
     ctx.fillStyle = TEXT;
     t.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + e.dy + i * textLineH));
+  }
+  if (contact) {
+    const e = enter(local, 1.4);
+    ctx.globalAlpha = base * e.a * 0.85;
+    ctx.font = font(500, 36);
+    ctx.fillStyle = '#a9bdd0';
+    ctx.fillText(contact, W / 2, H - 260 + e.dy, W - 120);
   }
   ctx.restore();
 }

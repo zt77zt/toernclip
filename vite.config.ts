@@ -5,7 +5,11 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig({
   base: './',
   // Mediabunny ist groß, wird aber einmal offline zwischengespeichert.
-  build: { chunkSizeWarningLimit: 1000 },
+  build: {
+    chunkSizeWarningLimit: 1000,
+    // Zweite Seite: Dankeseite für den QR-Code im Abspann
+    rollupOptions: { input: { main: 'index.html', danke: 'danke/index.html' } },
+  },
   define: {
     __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')),
   },
@@ -32,6 +36,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,tsv,bin}'],
+        globIgnores: ['danke/**'],
+        navigateFallbackDenylist: [/\/danke\//],
         // Ortsliste und Kartendaten sollen offline verfügbar sein
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },

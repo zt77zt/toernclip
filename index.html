@@ -71,23 +71,70 @@
         <h2>4. Video erstellen</h2>
         <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
-        <div id="progress-box" class="progress-box" hidden>
-          <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>
-          <p id="progress-text" class="hint">Vorbereiten …</p>
-          <button id="cancel-btn" class="btn btn-secondary">Abbrechen</button>
-        </div>
-        <p id="error-text" class="error" hidden></p>
       </section>
 
       <section class="card" id="result-card" hidden>
-        <h2>5. Fertig</h2>
-        <video id="result-video" controls playsinline muted loop></video>
+        <h2 id="result-title">5. Fertig</h2>
+        <video id="result-video" controls playsinline loop></video>
         <p id="result-info" class="hint"></p>
         <button id="download-btn" class="btn btn-primary">⬇️ Auf dem Handy speichern</button>
         <p class="hint">Landet im Ordner „Download“. In Google Fotos: Sammlungen → Auf diesem Gerät → Download.</p>
         <button id="share-btn" class="btn btn-secondary">📤 Teilen (WhatsApp, Drive …)</button>
+        <div id="save-box" class="save-box">
+          <h3>Für den Gesamtfilm aufheben</h3>
+          <label class="field">Törn
+            <select id="save-toern"></select>
+          </label>
+          <input id="save-new-name" type="text" maxlength="60" placeholder="Name des neuen Törns, z. B. Kroatien 2026" hidden />
+          <button id="save-btn" class="btn btn-primary">💾 Tagesfilm im Törn speichern</button>
+          <p id="save-status" class="hint"></p>
+        </div>
       </section>
+
+      <section class="card" id="toern-card">
+        <h2>6. Törn und Gesamtfilm</h2>
+        <label class="field">Törn
+          <select id="toern-select"></select>
+        </label>
+        <div id="toern-new" class="row-new" hidden>
+          <input id="toern-new-name" type="text" maxlength="60" placeholder="Name, z. B. Kroatien 2026" />
+          <button id="toern-new-btn" class="btn btn-secondary small">Anlegen</button>
+        </div>
+        <ol id="toern-days" class="photo-list toern-days"></ol>
+        <p id="toern-info" class="hint"></p>
+        <div class="field">Musik (optional)
+          <label class="btn btn-secondary" for="music-input">🎵 Musik wählen</label>
+          <input id="music-input" type="file" accept="audio/*" hidden />
+          <div id="music-box" class="music-box" hidden>
+            <span id="music-name"></span>
+            <button id="music-remove" class="icon-btn" aria-label="Musik entfernen">✕</button>
+          </div>
+          <p class="hint">Wird an die Filmlänge angepasst: gekürzt oder wiederholt, mit Ein- und Ausblenden. Ohne Musik bleibt der Film stumm.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
+        <button id="toern-render-btn" class="btn btn-primary">🎬 Gesamtfilm erstellen</button>
+        <button id="toern-delete" class="btn btn-secondary" hidden>🗑️ Diesen Törn löschen</button>
+      </section>
+
+      <details class="card" id="skipper-card">
+        <summary>⚙️ Skipper und Abspann</summary>
+        <label class="field">Name<input id="sk-name" type="text" maxlength="40" /></label>
+        <label class="field">E-Mail<input id="sk-email" type="text" maxlength="80" inputmode="email" /></label>
+        <label class="field">Webseite<input id="sk-website" type="text" maxlength="80" inputmode="url" /></label>
+        <label class="field">PayPal.me-Name<input id="sk-paypal" type="text" maxlength="40" /></label>
+        <label class="field">Dankeseite (Ziel des QR-Codes)<input id="sk-thanks-url" type="text" maxlength="200" inputmode="url" /></label>
+        <label class="check"><input type="checkbox" id="sk-contact" /> Kleinen Kontakthinweis auf dem Schlussbild der Tagesfilme zeigen</label>
+      </details>
     </main>
+
+    <div class="statusbar">
+      <div id="progress-box" class="progress-box" hidden>
+        <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>
+        <p id="progress-text" class="hint">Vorbereiten …</p>
+        <button id="cancel-btn" class="btn btn-secondary">Abbrechen</button>
+      </div>
+      <p id="error-text" class="error" hidden></p>
+    </div>
 
     <footer class="foot" id="foot"></footer>
     <script type="module" src="./src/main.ts"></script>
