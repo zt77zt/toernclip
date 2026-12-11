@@ -24,6 +24,8 @@ export class RoutePanel {
     private readonly getDate: () => string,
     private readonly setDate: (iso: string) => void,
     private readonly onChange: () => void,
+    /** Wird nach dem Laden eines GPX-Tages aufgerufen (nicht beim Wiederherstellen). */
+    private readonly onRouteLoaded: (route: RouteData) => void = () => {},
   ) {
     try {
       const raw = localStorage.getItem(KEY);
@@ -104,6 +106,7 @@ export class RoutePanel {
     }
     this.render();
     this.onChange();
+    this.onRouteLoaded(this.route);
   }
 
   private render(): void {

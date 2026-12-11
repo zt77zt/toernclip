@@ -11,6 +11,8 @@ import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
 import { RoutePanel } from './ui/routePanel';
 import { ROUTE_SEC } from './render/routeCard';
+import { nearestPlace } from './route/places';
+import type { RouteData } from './route/gpx';
 
 declare const __BUILD_TIME__: string;
 
@@ -80,7 +82,38 @@ const routePanel = new RoutePanel(
     dayFields.date.dispatchEvent(new Event('change'));
   },
   () => updateSummary(),
+  (route) => void suggestPlaces(route),
 );
+
+/** Zuletzt automatisch eingetragene Namen: dürfen beim nächsten GPX-Tag ersetzt werden, eigene Eingaben nicht. */
+const autoFilled = { start: '', dest: '' };
+
+/** Start und Ziel aus der Route vorschlagen: nächster Ort der eingebauten Liste, nur für leere Felder. */
+async function suggestPlaces(route: RouteData): Promise<void> {
+  const first = route.points[0];
+  const last = route.points[route.points.length - 1];
+  try {
+    const [s, z] = await Promise.all([nearestPlace(first[1], first[0]), nearestPlace(last[1], last[0])]);
+    let changed = false;
+    for (const [key, name] of [
+      ['start', s],
+      ['dest', z],
+    ] as const) {
+      const el = dayFields[key];
+      if (name && (el.value.trim() === '' || el.value === autoFilled[key])) {
+        el.value = name;
+        autoFilled[key] = name;
+        changed = true;
+      }
+    }
+    if (changed) {
+      localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
+      updateSummary();
+    }
+  } catch (err) {
+    console.warn('Ortsvorschlag nicht möglich:', err);
+  }
+}
 
 let items: Item[] = [];
 let nextId = 1;
@@ -133,7 +166,7 @@ dayFields.date.addEventListener('change', () => {
   routePanel.dateChanged();
 });
 
-$('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät`;
+$('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät · Ortsnamen: GeoNames (CC BY 4.0)`;
 
 fileInput.addEventListener('change', () => {
   const files = Array.from(fileInput.files ?? []).filter((f) => f.type.startsWith('image/') || isVideoFile(f) || f.type === '');

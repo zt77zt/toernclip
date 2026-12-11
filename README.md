@@ -7,7 +7,8 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt
 - Punkte werden ausgedünnt (GPS-Zittern < 10 m, Douglas-Peucker, max. ~1500 Punkte); Strecke in Seemeilen, Dauer
 - Nach dem Titel: animierte Routenlinie auf schlichtem Hintergrund mit Start/Ziel, Nordpfeil, Seemeilen (5,5 s)
-- Code: `src/route/gpx.ts`, `src/render/routeCard.ts`, `src/ui/routePanel.ts`
+- Start und Ziel werden aus dem nächsten Ort einer eingebauten Ortsliste vorgeschlagen (nur leere Felder): `public/data/places-eu.tsv`, erzeugt mit `node scripts/make-places.cjs` aus GeoNames-Daten (CC BY 4.0, über all-the-cities)
+- Code: `src/route/gpx.ts`, `src/route/places.ts`, `src/render/routeCard.ts`, `src/ui/routePanel.ts`
 
 ## Schritt 4 – Übergänge
 - Bibliothek in `src/transitions/`: jeder Übergang ist eine Funktion (Bild A, Bild B, Fortschritt 0..1)
