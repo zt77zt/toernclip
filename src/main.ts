@@ -9,6 +9,8 @@ import { Scene, type SceneItem } from './render/scene';
 import { buildTimeline, totalSeconds, type TimelineItem } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
+import { RoutePanel } from './ui/routePanel';
+import { ROUTE_SEC } from './render/routeCard';
 
 declare const __BUILD_TIME__: string;
 
@@ -59,6 +61,27 @@ const transitions = new TransitionsPanel(
   () => updateSummary(),
 );
 
+const routePanel = new RoutePanel(
+  {
+    input: $<HTMLInputElement>('gpx-input'),
+    box: $('gpx-box'),
+    preview: $<HTMLCanvasElement>('gpx-preview'),
+    summary: $('gpx-summary'),
+    daySelect: $<HTMLSelectElement>('gpx-day'),
+    dateBtn: $<HTMLButtonElement>('gpx-date-btn'),
+    removeBtn: $<HTMLButtonElement>('gpx-remove'),
+    error: $('gpx-error'),
+    status: $('gpx-status'),
+  },
+  () => dayFields.date.value,
+  (iso) => {
+    dayFields.date.value = iso;
+    dayFields.date.dispatchEvent(new Event('input'));
+    dayFields.date.dispatchEvent(new Event('change'));
+  },
+  () => updateSummary(),
+);
+
 let items: Item[] = [];
 let nextId = 1;
 let busy = false;
@@ -105,7 +128,10 @@ for (const el of Object.values(dayFields)) {
   });
 }
 // Übergänge des Tages laden (nach Wechsel des Datums die gespeicherte Auswahl dieses Tages)
-dayFields.date.addEventListener('change', () => transitions.setDate(dayFields.date.value));
+dayFields.date.addEventListener('change', () => {
+  transitions.setDate(dayFields.date.value);
+  routePanel.dateChanged();
+});
 
 $('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät`;
 
@@ -191,6 +217,7 @@ function plannedTimeline(): TimelineItem[] {
   const day = readDay();
   const out: TimelineItem[] = [];
   if (hasTitle(day)) out.push({ kind: 'still', duration: TITLE_SEC });
+  if (routePanel.getRoute()) out.push({ kind: 'still', duration: ROUTE_SEC });
   for (const it of items) {
     out.push(it.kind === 'clip' ? { kind: 'clip', duration: it.duration ?? 0 } : { kind: 'still', duration: VIDEO.photoSec });
   }
@@ -203,6 +230,7 @@ function sequenceNames(): string[] {
   const day = readDay();
   const names: string[] = [];
   if (hasTitle(day)) names.push('Titel');
+  if (routePanel.getRoute()) names.push('Route');
   items.forEach((_, i) => names.push(String(i + 1)));
   if (hasEnd(day)) names.push('Schluss');
   return names;
@@ -227,7 +255,7 @@ function updateSummary(): void {
     lengthHint.textContent = 'Bitte die markierte Aufnahme entfernen.';
   } else {
     const total = totalSeconds(buildTimeline(plannedTimeline(), transitions.cutSeconds()));
-    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Fotos je ${VIDEO.photoSec} s, Clips voll, Schlussbild). Hochformat 1080 × 1920, ohne Ton.`;
+    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Route, Fotos je ${VIDEO.photoSec} s, Clips voll, Schlussbild). Hochformat 1080 × 1920, ohne Ton.`;
   }
 }
 
@@ -263,6 +291,8 @@ async function render(): Promise<void> {
       throw new Error('Dieses Gerät/dieser Browser kann kein Video kodieren. Bitte aktuelles Chrome verwenden.');
     }
     if (hasTitle(day)) sceneItems.push({ kind: 'title', info: day });
+    const route = routePanel.getRoute();
+    if (route) sceneItems.push({ kind: 'route', route, info: day });
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
       const it = items[i];
@@ -334,6 +364,7 @@ function setBusy(b: boolean): void {
   fileInput.disabled = b;
   for (const el of Object.values(dayFields)) el.disabled = b;
   transitions.setDisabled(b);
+  routePanel.setDisabled(b);
 }
 
 function setProgress(fraction: number, text: string): void {
@@ -351,4 +382,5 @@ function hideError(): void {
 }
 
 transitions.setDate(dayFields.date.value);
+routePanel.dateChanged();
 renderList();

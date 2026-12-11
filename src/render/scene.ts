@@ -7,12 +7,15 @@ import { drawCaption } from './caption';
 import { drawEndCard, drawTitleCard, endSeconds, TITLE_SEC, type DayInfo } from './cards';
 import { drawClipFrame } from './drawClip';
 import { drawPhoto } from './drawPhoto';
+import { drawRouteCard, ROUTE_SEC } from './routeCard';
+import type { RouteData } from '../route/gpx';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
   | { kind: 'clip'; clip: ClipReader; caption?: string }
   | { kind: 'title'; info: DayInfo }
+  | { kind: 'route'; route: RouteData; info: DayInfo }
   | { kind: 'end'; info: DayInfo };
 
 export interface SceneCut {
@@ -30,6 +33,8 @@ export function timelineItem(it: SceneItem): TimelineItem {
       return { kind: 'clip', duration: it.clip.duration };
     case 'title':
       return { kind: 'still', duration: TITLE_SEC };
+    case 'route':
+      return { kind: 'still', duration: ROUTE_SEC };
     case 'end':
       return { kind: 'still', duration: endSeconds(it.info) };
   }
@@ -113,6 +118,9 @@ export class Scene {
         break;
       case 'title':
         drawTitleCard(ctx, it.info, a.local);
+        break;
+      case 'route':
+        drawRouteCard(ctx, it.route, it.info, a.local);
         break;
       case 'end':
         drawEndCard(ctx, it.info, a.local);

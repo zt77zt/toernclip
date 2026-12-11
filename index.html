@@ -34,6 +34,21 @@
         <label class="field">Text zum Tag (Schlussbild)
           <textarea id="day-text" rows="4" maxlength="400" placeholder="Was war heute besonders?"></textarea>
         </label>
+        <div class="field">Route (GPX aus Navionics)
+          <label class="btn btn-secondary" for="gpx-input">🗺️ GPX-Datei laden</label>
+          <input id="gpx-input" type="file" hidden />
+          <p id="gpx-status" class="hint" hidden></p>
+          <p id="gpx-error" class="error" hidden></p>
+          <div id="gpx-box" class="gpx-box" hidden>
+            <canvas id="gpx-preview" width="160" height="200"></canvas>
+            <div class="gpx-meta">
+              <div id="gpx-summary"></div>
+              <select id="gpx-day" hidden aria-label="Tag aus der GPX-Datei"></select>
+              <button id="gpx-date-btn" class="btn btn-secondary small" hidden></button>
+            </div>
+            <button id="gpx-remove" class="icon-btn" aria-label="Route entfernen">✕</button>
+          </div>
+        </div>
       </section>
 
       <section class="card">

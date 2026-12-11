@@ -3,7 +3,13 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
-## Stand: Schritt 4 – Übergänge
+## Stand: Schritt 5 – GPX-Route
+- GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt
+- Punkte werden ausgedünnt (GPS-Zittern < 10 m, Douglas-Peucker, max. ~1500 Punkte); Strecke in Seemeilen, Dauer
+- Nach dem Titel: animierte Routenlinie auf schlichtem Hintergrund mit Start/Ziel, Nordpfeil, Seemeilen (5,5 s)
+- Code: `src/route/gpx.ts`, `src/render/routeCard.ts`, `src/ui/routePanel.ts`
+
+## Schritt 4 – Übergänge
 - Bibliothek in `src/transitions/`: jeder Übergang ist eine Funktion (Bild A, Bild B, Fortschritt 0..1)
 - Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom. Maritim: Welle, Segelwischer, Bullauge
 - Stile Gemischt (Standard), Ruhig, Maritim, Dynamisch; Zufall ohne direkte Wiederholung; „Neu würfeln“
