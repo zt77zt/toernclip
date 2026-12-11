@@ -4,8 +4,9 @@ import { MAX_ITEMS, VIDEO } from './config';
 import { ClipReader, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
+import { endSeconds, hasEnd, hasTitle, TITLE_SEC, type DayInfo } from './render/cards';
 import { Scene, type SceneItem } from './render/scene';
-import { buildTimeline, totalSeconds } from './render/timeline';
+import { buildTimeline, totalSeconds, type TimelineItem } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 
 declare const __BUILD_TIME__: string;
@@ -22,9 +23,18 @@ interface Item {
   duration?: number;
   state: 'loading' | 'ready' | 'error';
   error?: string;
+  /** Optionale Bildunterschrift. */
+  caption: string;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const dayFields = {
+  date: $<HTMLInputElement>('day-date'),
+  start: $<HTMLInputElement>('day-start'),
+  dest: $<HTMLInputElement>('day-dest'),
+  bay: $<HTMLInputElement>('day-bay'),
+  dayText: $<HTMLTextAreaElement>('day-text'),
+};
 const fileInput = $<HTMLInputElement>('file-input');
 const list = $<HTMLOListElement>('photo-list');
 const countHint = $<HTMLParagraphElement>('count-hint');
@@ -48,6 +58,45 @@ let resultFile: File | null = null;
 let resultUrl: string | null = null;
 let abort: AbortController | null = null;
 
+// Tagesangaben: bleiben bis zum nächsten Öffnen erhalten (nur lokal auf dem Gerät).
+const DAY_KEY = 'toernclip.day';
+
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function readDay(): DayInfo {
+  return {
+    date: dayFields.date.value,
+    start: dayFields.start.value,
+    dest: dayFields.dest.value,
+    bay: dayFields.bay.value,
+    dayText: dayFields.dayText.value,
+  };
+}
+
+(function restoreDay() {
+  let saved: Partial<DayInfo> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(DAY_KEY) ?? '{}') as Partial<DayInfo>;
+  } catch {
+    /* ignorieren */
+  }
+  dayFields.date.value = saved.date || todayIso();
+  dayFields.start.value = saved.start ?? '';
+  dayFields.dest.value = saved.dest ?? '';
+  dayFields.bay.value = saved.bay ?? '';
+  dayFields.dayText.value = saved.dayText ?? '';
+})();
+
+for (const el of Object.values(dayFields)) {
+  el.addEventListener('input', () => {
+    localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
+    updateSummary();
+  });
+}
+
 $('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät`;
 
 fileInput.addEventListener('change', () => {
@@ -58,11 +107,11 @@ fileInput.addEventListener('change', () => {
   else hideError();
   for (const file of files.slice(0, room)) {
     if (isVideoFile(file)) {
-      const it: Item = { id: nextId++, file, kind: 'clip', thumbUrl: '', state: 'loading' };
+      const it: Item = { id: nextId++, file, kind: 'clip', thumbUrl: '', state: 'loading', caption: '' };
       items.push(it);
       void loadClipInfo(it);
     } else {
-      items.push({ id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready' });
+      items.push({ id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '' });
     }
   }
   renderList();
@@ -99,7 +148,12 @@ function renderList(): void {
           <button class="icon-btn" data-act="up" aria-label="Nach oben">▲</button>
           <button class="icon-btn" data-act="down" aria-label="Nach unten">▼</button>
           <button class="icon-btn" data-act="del" aria-label="Entfernen">✕</button>
-        </div>`;
+        </div>
+        <input class="caption" type="text" maxlength="120" enterkeyhint="done" placeholder="Bildunterschrift (optional)" />`;
+      const cap = li.querySelector<HTMLInputElement>('.caption')!;
+      cap.value = it.caption;
+      cap.disabled = busy;
+      cap.oninput = () => (it.caption = cap.value);
       const img = li.querySelector('img')!;
       if (it.thumbUrl) img.src = it.thumbUrl;
       li.querySelector('.num')!.textContent =
@@ -119,6 +173,22 @@ function renderList(): void {
       return li;
     }),
   );
+  updateSummary();
+}
+
+/** Zeitplan, wie er beim Export entsteht (für die Längenanzeige). */
+function plannedTimeline(): TimelineItem[] {
+  const day = readDay();
+  const out: TimelineItem[] = [];
+  if (hasTitle(day)) out.push({ kind: 'still', duration: TITLE_SEC });
+  for (const it of items) {
+    out.push(it.kind === 'clip' ? { kind: 'clip', duration: it.duration ?? 0 } : { kind: 'still', duration: VIDEO.photoSec });
+  }
+  if (hasEnd(day)) out.push({ kind: 'still', duration: endSeconds(day) });
+  return out;
+}
+
+function updateSummary(): void {
   const n = items.length;
   const loading = items.some((it) => it.state === 'loading');
   const broken = items.some((it) => it.state === 'error');
@@ -134,8 +204,8 @@ function renderList(): void {
   } else if (broken) {
     lengthHint.textContent = 'Bitte die markierte Aufnahme entfernen.';
   } else {
-    const total = totalSeconds(buildTimeline(items.map((it) => ({ kind: it.kind, duration: it.duration }))));
-    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Fotos je ${VIDEO.photoSec} s, Clips voll). Hochformat 1080 × 1920, ohne Ton.`;
+    const total = totalSeconds(buildTimeline(plannedTimeline()));
+    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Fotos je ${VIDEO.photoSec} s, Clips voll, Schlussbild). Hochformat 1080 × 1920, ohne Ton.`;
   }
 }
 
@@ -165,19 +235,23 @@ async function render(): Promise<void> {
   abort = new AbortController();
   const release = await keepAwake();
   let sceneItems: SceneItem[] = [];
+  const day = readDay();
   try {
     if (!(await pickCodec())) {
       throw new Error('Dieses Gerät/dieser Browser kann kein Video kodieren. Bitte aktuelles Chrome verwenden.');
     }
+    if (hasTitle(day)) sceneItems.push({ kind: 'title', info: day });
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
       const it = items[i];
+      const caption = it.caption.trim();
       sceneItems.push(
         it.kind === 'photo'
-          ? { kind: 'photo', photo: await preparePhoto(it.file) }
-          : { kind: 'clip', clip: await ClipReader.open(it.file) },
+          ? { kind: 'photo', photo: await preparePhoto(it.file), caption }
+          : { kind: 'clip', clip: await ClipReader.open(it.file), caption },
       );
     }
+    if (hasEnd(day)) sceneItems.push({ kind: 'end', info: day });
     const scene = new Scene(sceneItems);
     const res = await exportMp4(
       scene,
@@ -188,7 +262,7 @@ async function render(): Promise<void> {
         ),
       abort.signal,
     );
-    showResult(res.blob, res.codec, res.seconds);
+    showResult(res.blob, res.codec, res.seconds, day.date);
   } catch (err) {
     if (err instanceof ExportCancelled) {
       showError('Abgebrochen.');
@@ -199,7 +273,7 @@ async function render(): Promise<void> {
   } finally {
     for (const it of sceneItems) {
       if (it.kind === 'photo') it.photo.image.close();
-      else await it.clip.close();
+      else if (it.kind === 'clip') await it.clip.close();
     }
     sceneItems = [];
     release();
@@ -209,8 +283,8 @@ async function render(): Promise<void> {
   }
 }
 
-function showResult(blob: Blob, codec: string, seconds: number): void {
-  const stamp = new Date().toISOString().slice(0, 10);
+function showResult(blob: Blob, codec: string, seconds: number, date: string): void {
+  const stamp = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso();
   resultFile = new File([blob], `toernclip-${stamp}.mp4`, { type: 'video/mp4' });
   if (resultUrl) URL.revokeObjectURL(resultUrl);
   resultUrl = URL.createObjectURL(resultFile);
@@ -236,6 +310,7 @@ function setBusy(b: boolean): void {
   busy = b;
   renderList();
   fileInput.disabled = b;
+  for (const el of Object.values(dayFields)) el.disabled = b;
 }
 
 function setProgress(fraction: number, text: string): void {

@@ -3,7 +3,9 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
-## Stand: Schritt 2 – Fotos und Clips zu MP4
+## Stand: Schritt 3 – Texte
+- Eingaben zum Tag: Datum, Start, Ziel, Bucht/Ankerplatz, Tagestext (bleiben lokal gespeichert), Bildunterschrift pro Aufnahme
+- Titelbild mit Datum und „Start → Ziel“ (3,5 s), dezente Bildunterschriften, Schlussbild mit Ankerplatz und Tagestext (4–12 s je nach Textlänge)
 - Clips laufen in voller Länge (keine automatische Kürzung), Fotos je 3 s; Videolänge ergibt sich daraus
 - Querformat-Clips liegen auf unscharfem Hintergrund, Drehung aus den Metadaten wird beachtet
 - 1–10 Fotos/Clips wählen, Reihenfolge mit ▲ ▼ ändern
@@ -21,6 +23,8 @@ npm run build     # Typprüfung + Build nach dist/
 ## Aufbau
 - `src/config.ts` – Videoparameter
 - `src/media/clip.ts` – Clip einlesen (Länge, Vorschau), Bilder vorwärts dekodieren
+- `src/render/cards.ts` – Titel- und Schlussbild
+- `src/render/caption.ts`, `src/render/text.ts` – Bildunterschriften, Textumbruch
 - `src/render/drawClip.ts` – Clipbild zeichnen
 - `src/media/photo.ts` – Foto laden, verkleinern, unscharfen Hintergrund vorberechnen
 - `src/render/timeline.ts` – Zeitplan aus Fotos (3 s) und Clips (volle Länge) mit Überblendungen

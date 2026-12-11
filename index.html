@@ -11,12 +11,33 @@
   <body>
     <header class="top">
       <h1>Törnclip</h1>
-      <p class="sub">Schritt 2: Fotos und Clips zu Video</p>
+      <p class="sub">Dein Segeltag als Video</p>
     </header>
 
     <main>
       <section class="card">
-        <h2>1. Fotos und Clips wählen</h2>
+        <h2>1. Der Tag</h2>
+        <label class="field">Datum
+          <input id="day-date" type="date" />
+        </label>
+        <div class="row2">
+          <label class="field">Start
+            <input id="day-start" type="text" maxlength="40" placeholder="z. B. Split" autocomplete="off" />
+          </label>
+          <label class="field">Ziel
+            <input id="day-dest" type="text" maxlength="40" placeholder="z. B. Hvar" autocomplete="off" />
+          </label>
+        </div>
+        <label class="field">Bucht / Ankerplatz
+          <input id="day-bay" type="text" maxlength="60" placeholder="z. B. Uvala Stiniva" autocomplete="off" />
+        </label>
+        <label class="field">Text zum Tag (Schlussbild)
+          <textarea id="day-text" rows="4" maxlength="400" placeholder="Was war heute besonders?"></textarea>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>2. Fotos und Clips wählen</h2>
         <label class="btn btn-primary" for="file-input">📷 Fotos / Clips hinzufügen</label>
         <input id="file-input" type="file" accept="image/*,video/*" multiple hidden />
         <p class="hint" id="count-hint">Noch nichts gewählt. Empfohlen: 3 bis 10 Fotos oder Clips.</p>
@@ -24,7 +45,7 @@
       </section>
 
       <section class="card">
-        <h2>2. Video erstellen</h2>
+        <h2>3. Video erstellen</h2>
         <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
         <div id="progress-box" class="progress-box" hidden>
@@ -36,7 +57,7 @@
       </section>
 
       <section class="card" id="result-card" hidden>
-        <h2>3. Fertig</h2>
+        <h2>4. Fertig</h2>
         <video id="result-video" controls playsinline muted loop></video>
         <p id="result-info" class="hint"></p>
         <button id="download-btn" class="btn btn-primary">⬇️ Auf dem Handy speichern</button>
