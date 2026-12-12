@@ -13,12 +13,13 @@ import { RoutePanel } from './ui/routePanel';
 import { prepareRouteMap, ROUTE_SEC } from './render/routeCard';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
-import { contactLine, loadSkipper, saveSkipper, toernShareText, type SkipperSettings } from './skipper';
+import { contactLine, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
 import { requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
 import { exportToern, importToern } from './store/backup';
+import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
+import { putToern } from './store/db';
 import { fitMusic } from './media/music';
-import { formatDateRangeDe } from './render/cards';
 
 declare const __BUILD_TIME__: string;
 
@@ -93,7 +94,7 @@ skContact.addEventListener('change', () => {
 /** Was gerade im Ergebnis-Bereich gezeigt wird. */
 type ResultKind =
   | { kind: 'day'; day: DayInfo; route: RouteData | null; durationSec: number }
-  | { kind: 'toern'; name: string }
+  | { kind: 'toern'; name: string; langs: FilmLangs }
   | { kind: 'saved' };
 let resultKind: ResultKind = { kind: 'saved' };
 
@@ -400,7 +401,7 @@ async function render(): Promise<void> {
     if (hasEnd(day)) {
       sceneItems.push({ kind: 'end', info: day, contact: skipper.contactInDayFilms ? contactLine(skipper) : '' });
     }
-    const scene = new Scene(sceneItems, transitions.sceneCuts());
+    const scene = new Scene(sceneItems, transitions.sceneCuts(), new FilmText(currentLangs()));
     const res = await exportMp4(
       scene,
       (p) =>
@@ -542,7 +543,8 @@ async function renderToern(): Promise<void> {
     const first = days[0];
     const last = days[days.length - 1];
     const blank: DayInfo = { date: first.date, start: '', dest: '', bay: '', dayText: '' };
-    sceneItems.push({ kind: 'titleText', top: formatDateRangeDe(first.date, last.date), main: toern.name });
+    const ft = new FilmText(toern.langs ?? loadDefaultLangs());
+    sceneItems.push({ kind: 'titleText', top: ft.dateRange(first.date, last.date), main: toern.name });
     const routes = days.map((d) => d.route).filter((r): r is RouteData => !!r && r.points.length >= 2);
     if (routes.length) {
       const merged = mergeRoutes(routes);
@@ -555,10 +557,10 @@ async function renderToern(): Promise<void> {
         info: blank,
         seconds: drawSec + 2.5,
         opts: {
-          headline: 'Unser Törn',
+          headline: ft.line('ourVoyage'),
           startLabel: first.start,
           endLabel: last.dest,
-          statsSub: `${days.length} ${days.length === 1 ? 'Tag' : 'Tage'} auf See`,
+          statsSub: ft.t('daysAtSea', days.length),
           dayEnds: merged.dayEnds,
           drawSec,
         },
@@ -570,7 +572,7 @@ async function renderToern(): Promise<void> {
     }
     if (toernPanel.thanksOn) sceneItems.push({ kind: 'thanks', skipper });
     const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: 0.8 }));
-    const scene = new Scene(sceneItems, cuts);
+    const scene = new Scene(sceneItems, cuts, ft);
 
     let audio: AudioBuffer | null = null;
     const music = toernPanel.musicFile;
@@ -587,7 +589,7 @@ async function renderToern(): Promise<void> {
         ),
       { signal: abort.signal, audio, target: 'disk' },
     );
-    resultKind = { kind: 'toern', name: toern.name };
+    resultKind = { kind: 'toern', name: toern.name, langs: ft.langs };
     const safe = toern.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'toern';
     const total = routes.length ? formatNm(routes.reduce((n, r) => n + r.distanceNm, 0)) : '';
     showResult(
@@ -616,12 +618,54 @@ async function renderToern(): Promise<void> {
 shareBtn.addEventListener('click', async () => {
   if (!resultFile) return;
   try {
-    await shareFile(resultFile, resultKind.kind === 'toern' ? toernShareText(skipper, resultKind.name) : undefined);
+    let text: string | undefined;
+    if (resultKind.kind === 'toern') {
+      const ft = new FilmText(resultKind.langs);
+      text = ft.shareText(resultKind.name, skipper.thanksInToernFilm ? thanksUrlFor(skipper.thanksUrl, ft.pageLang) : '');
+    }
+    await shareFile(resultFile, text);
   } catch (err) {
     showError(`Teilen fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
   }
 });
 downloadBtn.addEventListener('click', () => resultFile && downloadFile(resultFile));
+
+// ---- Sprache im Film (pro Törn) ----
+const langPrimary = $<HTMLSelectElement>('lang-primary');
+const langSecond = $<HTMLSelectElement>('lang-second');
+const langHint = $('lang-hint');
+
+function currentLangs(): FilmLangs {
+  return toernPanel.currentToern()?.langs ?? loadDefaultLangs();
+}
+
+function showLangs(): void {
+  const l = currentLangs();
+  langPrimary.value = l.primary;
+  langSecond.value = l.second ?? '';
+  const t = toernPanel.currentToern();
+  langHint.textContent =
+    (t ? `Gilt für alle Filme des Törns „${t.name}“ (${langsLabel(l)}). ` : '') +
+    (l.second ? 'Eigene Texte zweisprachig mit „/“ trennen, z. B. „Traumbucht / Wymarzona zatoka“.' : 'Eigene Texte erscheinen so, wie du sie schreibst.');
+}
+
+async function onLangChange(): Promise<void> {
+  const primary = langPrimary.value as Lang;
+  const second = (langSecond.value || null) as Lang | null;
+  const l: FilmLangs = { primary, second: second === primary ? null : second };
+  saveDefaultLangs(l);
+  const t = toernPanel.currentToern();
+  if (t) {
+    t.langs = l;
+    await putToern(t);
+    void toernPanel.refresh();
+  }
+  showLangs();
+}
+langPrimary.addEventListener('change', () => void onLangChange());
+langSecond.addEventListener('change', () => void onLangChange());
+toernPanel.onCurrent = showLangs;
+showLangs();
 
 // ---- Sicherung eines Törns ----
 const backupBtn = $<HTMLButtonElement>('backup-btn');

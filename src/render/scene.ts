@@ -11,13 +11,14 @@ import { drawClipFrame } from './drawClip';
 import { drawPhoto } from './drawPhoto';
 import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
+import { FilmText } from '../i18n';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
   | { kind: 'clip'; clip: ClipReader; caption?: string }
   | { kind: 'title'; info: DayInfo }
-  | { kind: 'titleText'; top: string; main: string }
+  | { kind: 'titleText'; top: string[]; main: string }
   | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
   | { kind: 'end'; info: DayInfo; contact?: string }
   | { kind: 'thanks'; skipper: SkipperSettings };
@@ -70,6 +71,7 @@ export class Scene {
   constructor(
     private readonly items: SceneItem[],
     cuts: SceneCut[] = [],
+    private readonly ft: FilmText = new FilmText(),
   ) {
     this.segs = buildTimeline(
       items.map(timelineItem),
@@ -124,23 +126,26 @@ export class Scene {
         if (frame) drawClipFrame(ctx, frame, it.clip.width, it.clip.height, it.clip.fillsFrame);
         break;
       case 'title':
-        drawTitleCard(ctx, it.info, a.local);
+        drawTitleCard(ctx, it.info, a.local, this.ft);
         break;
       case 'titleText':
-        drawTitleText(ctx, it.top, it.main, a.local);
+        {
+          const main = this.ft.own(it.main);
+          drawTitleText(ctx, it.top, main[0] ?? '', a.local, main[1] ?? '');
+        }
         break;
       case 'route':
-        drawRouteCard(ctx, it.route, it.info, a.local, it.opts);
+        drawRouteCard(ctx, it.route, it.info, a.local, it.opts, this.ft);
         break;
       case 'thanks':
-        drawThanksCard(ctx, it.skipper, a.local);
+        drawThanksCard(ctx, it.skipper, a.local, this.ft);
         break;
       case 'end':
-        drawEndCard(ctx, it.info, a.local, it.contact);
+        drawEndCard(ctx, it.info, a.local, it.contact, this.ft);
         break;
     }
     if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
-      drawCaption(ctx, it.caption, textAlpha(a));
+      drawCaption(ctx, this.ft.own(it.caption), textAlpha(a));
     }
     ctx.globalAlpha = 1;
   }

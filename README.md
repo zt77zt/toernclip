@@ -13,6 +13,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Button „Neuer Tag“ (oben in Karte 1): leert Aufnahmen, Texte, Route und Ergebnis, Datum springt auf den Folgetag
 - GPX laden setzt Start und Ziel immer neu aus der Route
 - Sicherung: „Törn sichern“ legt den Törn als ZIP (toernclip.json + videos/*.mp4, unkomprimiert) in den Download-Ordner, „Sicherung laden“ holt ihn zurück (gleicher Törn wird ergänzt, gleiche Tage ersetzt)
+- Sprache im Film (pro Törn, in IndexedDB beim Törn): Deutsch, Polski, English, optional zweite Sprache kleiner darunter. Eigene Texte zweisprachig mit „/“ trennen. Feste Texte in `src/i18n.ts`, Dankeseite mit `?lang=pl|en`
 
 ## Schritt 5 – GPX-Route
 - GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt

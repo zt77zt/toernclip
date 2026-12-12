@@ -1,4 +1,5 @@
 import { formatDateDe } from '../render/cards';
+import { langsLabel, loadDefaultLangs } from '../i18n';
 import { createToern, deleteDay, deleteToern, listDays, listToerns, storageInfo, type DayFilm, type Toern } from '../store/db';
 
 const CURRENT_KEY = 'toernclip.currentToern';
@@ -46,6 +47,8 @@ export class ToernPanel {
   private disabled = false;
   /** Nur das Ergebnis des jüngsten refresh() anzeigen (mehrere können sich überholen). */
   private refreshSeq = 0;
+  /** Wird aufgerufen, wenn sich der gewählte Törn (oder die Liste) geändert hat. */
+  onCurrent: (t: Toern | null) => void = () => {};
 
   constructor(
     private readonly els: ToernPanelEls,
@@ -61,7 +64,7 @@ export class ToernPanel {
       }
     });
     els.newBtn.addEventListener('click', async () => {
-      const t = await createToern(els.newName.value);
+      const t = await createToern(els.newName.value, loadDefaultLangs());
       els.newName.value = '';
       this.setCurrent(t.id);
     });
@@ -115,7 +118,7 @@ export class ToernPanel {
     if (sel.value === NEW || !sel.value) {
       const name = this.els.saveNewName.value.trim();
       if (!name) throw new Error('Bitte einen Namen für den neuen Törn eingeben.');
-      const t = await createToern(name);
+      const t = await createToern(name, loadDefaultLangs());
       this.els.saveNewName.value = '';
       this.current = t.id;
       return t;
@@ -154,6 +157,7 @@ export class ToernPanel {
     if (!this.toerns.some((t) => t.id === this.current)) this.current = this.toerns[0]?.id ?? null;
     if (this.current) localStorage.setItem(CURRENT_KEY, this.current);
     fillSelect(this.els.select, this.toerns, this.current);
+    this.onCurrent(this.currentToern());
     fillSelect(this.els.saveSelect, this.toerns, this.current);
     this.els.saveNewName.hidden = this.els.saveSelect.value !== NEW;
     this.els.newBox.hidden = this.els.select.value !== NEW;
@@ -169,7 +173,9 @@ export class ToernPanel {
         ? `${this.dayList.length} ${this.dayList.length === 1 ? 'Tagesfilm' : 'Tagesfilme'}, zusammen ${fmtDuration(total)} min.`
         : this.current
           ? 'Noch keine Tagesfilme in diesem Törn. Speichern geht nach dem Erstellen eines Tagesfilms.'
-          : 'Noch kein Törn angelegt.') + (s ? ` Speicher: ${Math.round(s.usedMB)} MB belegt, ${Math.round(s.freeMB / 1024)} GB frei.` : '');
+          : 'Noch kein Törn angelegt.') +
+      (this.current ? ` Sprache im Film: ${langsLabel(this.currentToern()?.langs ?? loadDefaultLangs())}.` : '') +
+      (s ? ` Speicher: ${Math.round(s.usedMB)} MB belegt, ${Math.round(s.freeMB / 1024)} GB frei.` : '');
   }
 
   private renderDays(): void {

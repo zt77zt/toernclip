@@ -1,6 +1,7 @@
 import { VIDEO } from '../config';
 import { font, fitText } from './text';
 import { smooth } from './timeline';
+import { FilmText } from '../i18n';
 
 export interface DayInfo {
   /** ISO-Datum JJJJ-MM-TT oder leer. */
@@ -19,22 +20,6 @@ export function formatDateDe(iso: string): string {
   if (!m) return '';
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d);
-}
-
-/** "9.–15. Oktober 2026" bzw. "28. Sept. – 4. Okt. 2026" */
-export function formatDateRangeDe(fromIso: string, toIso: string): string {
-  const p = (iso: string) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
-  };
-  const a = p(fromIso);
-  const b = p(toIso);
-  if (!a) return '';
-  const long = (d: Date) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
-  if (!b || fromIso === toIso) return long(a);
-  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return `${a.getDate()}.–${long(b)}`;
-  const short = (d: Date) => new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' }).format(d);
-  return `${short(a)} – ${a.getFullYear() === b.getFullYear() ? short(b) + ' ' + b.getFullYear() : long(b)}`;
 }
 
 export function routeLabel(info: DayInfo): string {
@@ -92,93 +77,107 @@ function enter(local: number, delay: number): { a: number; dy: number } {
   return { a, dy: (1 - a) * 30 };
 }
 
-export function drawTitleCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number): void {
-  drawTitleText(ctx, formatDateDe(info.date), routeLabel(info), local);
+const MUTED = '#a9bdd0';
+
+/** Ein Textblock auf Titel- und Schlussbild. */
+interface Block {
+  text: string;
+  weight: number;
+  maxSize: number;
+  minSize: number;
+  maxLines: number;
+  color: string;
+  /** Zeilenhöhe relativ zur Schriftgröße */
+  lineH: number;
+  /** Abstand über dem Block */
+  gap: number;
+  delay: number;
+  italic?: boolean;
+  /** fester Text ohne Umbruch (z. B. Datum) */
+  single?: boolean;
 }
 
-/** Titelbild: kleine Zeile oben (z. B. Datum), große Zeile darunter (z. B. Start → Ziel oder Törnname). */
-export function drawTitleText(ctx: CanvasRenderingContext2D, date: string, route: string, local: number): void {
+function fontFor(b: Block, size: number): string {
+  return (b.italic ? 'italic ' : '') + font(b.weight, size);
+}
+
+/** Setzt Blöcke untereinander, mittig um centerY (nicht höher als minTop). */
+function drawBlocks(ctx: CanvasRenderingContext2D, blocks: Block[], centerY: number, minTop: number, local: number): void {
   const W = VIDEO.width;
-  const H = VIDEO.height;
-  drawCardBackground(ctx, local);
   const maxW = W - 2 * 100;
-
-  const r = route ? fitText(ctx, route, 800, maxW, 4, 110, 64) : { lines: [], size: 0 };
-  const routeLineH = r.size * 1.15;
-  const dateSize = 50;
-  const gap = route && date ? 40 : 0;
-  const blockH = (date ? dateSize : 0) + gap + r.lines.length * routeLineH;
-  let y = H * 0.42 - blockH / 2;
-
+  const laid = blocks
+    .filter((b) => b.text.trim())
+    .map((b) => {
+      if (b.single) {
+        ctx.font = fontFor(b, b.maxSize);
+        return { b, lines: [b.text], size: b.maxSize };
+      }
+      const f = fitText(ctx, b.text, b.weight, maxW, b.maxLines, b.maxSize, b.minSize);
+      return { b, lines: f.lines, size: f.size };
+    });
+  const height = laid.reduce((h, l, i) => h + (i ? l.b.gap : 0) + l.lines.length * l.size * l.b.lineH, 0);
+  let y = Math.max(minTop, centerY - height / 2);
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   const base = ctx.globalAlpha;
-  if (date) {
-    const e = enter(local, 0.3);
+  laid.forEach((l, i) => {
+    if (i) y += l.b.gap;
+    const e = enter(local, l.b.delay);
     ctx.globalAlpha = base * e.a;
-    ctx.font = font(600, dateSize);
-    ctx.fillStyle = ACCENT;
-    ctx.fillText(date, W / 2, y + e.dy);
-    y += dateSize + gap;
-  }
-  if (route) {
-    const e = enter(local, 0.6);
-    ctx.globalAlpha = base * e.a;
-    ctx.font = font(800, r.size);
-    ctx.fillStyle = '#ffffff';
-    r.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + e.dy + i * routeLineH));
-  }
+    ctx.font = fontFor(l.b, l.size);
+    ctx.fillStyle = l.b.color;
+    l.lines.forEach((line, k) => ctx.fillText(line, W / 2, y + e.dy + k * l.size * l.b.lineH, maxW + 60));
+    y += l.lines.length * l.size * l.b.lineH;
+  });
   ctx.restore();
 }
 
-export function drawEndCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number, contact = ''): void {
+export function drawTitleCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number, ft: FilmText = new FilmText()): void {
+  drawTitleText(ctx, ft.date(info.date), routeLabel(info), local);
+}
+
+/**
+ * Titelbild: kleine Zeile oben (z. B. Datum, zweisprachig zwei Zeilen),
+ * große Zeile darunter (z. B. Start → Ziel oder Törnname), optional eine zweite Sprache des großen Texts.
+ */
+export function drawTitleText(ctx: CanvasRenderingContext2D, date: string[], main: string, local: number, mainSub = ''): void {
+  drawCardBackground(ctx, local);
+  const blocks: Block[] = [];
+  if (date[0]) blocks.push({ text: date[0], weight: 600, maxSize: 50, minSize: 50, maxLines: 1, color: ACCENT, lineH: 1.2, gap: 0, delay: 0.3, single: true });
+  if (date[1]) blocks.push({ text: date[1], weight: 500, maxSize: 40, minSize: 40, maxLines: 1, color: '#d9a35a', lineH: 1.2, gap: 6, delay: 0.4, single: true });
+  if (main) blocks.push({ text: main, weight: 800, maxSize: 110, minSize: 64, maxLines: 4, color: '#ffffff', lineH: 1.15, gap: 40, delay: 0.6 });
+  if (mainSub) blocks.push({ text: mainSub, weight: 600, maxSize: 64, minSize: 44, maxLines: 3, color: MUTED, lineH: 1.15, gap: 18, delay: 0.8 });
+  drawBlocks(ctx, blocks, VIDEO.height * 0.42, 140, local);
+}
+
+export function drawEndCard(ctx: CanvasRenderingContext2D, info: DayInfo, local: number, contact = '', ft: FilmText = new FilmText()): void {
   const W = VIDEO.width;
   const H = VIDEO.height;
   drawCardBackground(ctx, local);
-  const bay = info.bay.trim();
-  const text = info.dayText.trim();
-  const maxW = W - 2 * 100;
-
-  const b = bay ? fitText(ctx, bay, 800, maxW, 3, 96, 60) : { lines: [], size: 0 };
-  const bayLineH = b.size * 1.15;
-  const t = text ? fitText(ctx, text, 400, maxW, 14, 50, 34) : { lines: [], size: 0 };
-  const textLineH = t.size * 1.4;
-  const labelSize = 40;
-  const gapLabel = bay ? 22 : 0;
-  const gapText = bay && text ? 56 : 0;
-  const blockH = (bay ? labelSize + gapLabel + b.lines.length * bayLineH : 0) + gapText + t.lines.length * textLineH;
-  let y = Math.max(140, H * 0.44 - blockH / 2);
-
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  const base = ctx.globalAlpha;
-  if (bay) {
-    const e = enter(local, 0.3);
-    ctx.globalAlpha = base * e.a;
-    ctx.font = font(600, labelSize);
-    ctx.fillStyle = ACCENT;
-    ctx.fillText('⚓ Ankerplatz', W / 2, y + e.dy);
-    y += labelSize + gapLabel;
-    ctx.font = font(800, b.size);
-    ctx.fillStyle = '#ffffff';
-    b.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + e.dy + i * bayLineH));
-    y += b.lines.length * bayLineH + gapText;
+  const bay = ft.own(info.bay);
+  const text = ft.own(info.dayText);
+  const blocks: Block[] = [];
+  if (bay.length) {
+    blocks.push({ text: `⚓ ${ft.line('anchorage')}`, weight: 600, maxSize: 40, minSize: 40, maxLines: 1, color: ACCENT, lineH: 1.2, gap: 0, delay: 0.3, single: true });
+    blocks.push({ text: bay[0], weight: 800, maxSize: 96, minSize: 60, maxLines: 3, color: '#ffffff', lineH: 1.15, gap: 22, delay: 0.3 });
+    if (bay[1]) blocks.push({ text: bay[1], weight: 600, maxSize: 60, minSize: 42, maxLines: 2, color: MUTED, lineH: 1.15, gap: 10, delay: 0.5 });
   }
-  if (text) {
-    const e = enter(local, bay ? 0.9 : 0.3);
-    ctx.globalAlpha = base * e.a;
-    ctx.font = font(400, t.size);
-    ctx.fillStyle = TEXT;
-    t.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + e.dy + i * textLineH));
+  if (text.length) {
+    const two = text.length === 2;
+    blocks.push({ text: text[0], weight: 400, maxSize: 50, minSize: 34, maxLines: two ? 8 : 14, color: TEXT, lineH: 1.4, gap: 56, delay: bay.length ? 0.9 : 0.3 });
+    if (text[1]) blocks.push({ text: text[1], weight: 400, maxSize: 42, minSize: 30, maxLines: 8, color: MUTED, lineH: 1.4, gap: 34, delay: bay.length ? 1.2 : 0.6, italic: true });
   }
+  drawBlocks(ctx, blocks, H * 0.44, 140, local);
   if (contact) {
     const e = enter(local, 1.4);
-    ctx.globalAlpha = base * e.a * 0.85;
+    ctx.save();
+    ctx.globalAlpha *= e.a * 0.85;
     ctx.font = font(500, 36);
-    ctx.fillStyle = '#a9bdd0';
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
     ctx.fillText(contact, W / 2, H - 260 + e.dy, W - 120);
+    ctx.restore();
   }
-  ctx.restore();
 }

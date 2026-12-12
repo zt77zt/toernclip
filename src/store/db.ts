@@ -1,4 +1,5 @@
 import type { RouteData } from '../route/gpx';
+import type { FilmLangs } from '../i18n';
 
 /** Gespeicherter Tagesfilm. Das Video liegt als Blob in IndexedDB (auf dem Gerät, nicht im Arbeitsspeicher). */
 export interface DayFilm {
@@ -20,6 +21,8 @@ export interface Toern {
   id: string;
   name: string;
   createdAt: number;
+  /** Sprache(n) der Texte im Film, gilt für Tagesfilme und Gesamtfilm des Törns. */
+  langs?: FilmLangs;
 }
 
 const DB_NAME = 'toernclip';
@@ -64,8 +67,8 @@ export async function listToerns(): Promise<Toern[]> {
   return all.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function createToern(name: string): Promise<Toern> {
-  const t: Toern = { id: uid(), name: name.trim() || 'Mein Törn', createdAt: Date.now() };
+export async function createToern(name: string, langs?: FilmLangs): Promise<Toern> {
+  const t: Toern = { id: uid(), name: name.trim() || 'Mein Törn', createdAt: Date.now(), ...(langs ? { langs } : {}) };
   await tx('toerns', 'readwrite', (s) => s.put(t));
   return t;
 }

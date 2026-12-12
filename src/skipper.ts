@@ -41,12 +41,3 @@ export function saveSkipper(s: SkipperSettings): void {
 export function contactLine(s: SkipperSettings): string {
   return [s.email.trim(), s.website.trim()].filter(Boolean).join(' · ');
 }
-
-/** Text für die Teilen-Nachricht des Gesamtfilms. */
-export function toernShareText(s: SkipperSettings, toernName: string): string {
-  const lines = [`${toernName} – unser Törnfilm ⛵`];
-  if (s.thanksInToernFilm && s.thanksUrl.trim()) {
-    lines.push('', `Danke für den Törn! Wer dem Skipper ein Dankeschön geben mag: ${s.thanksUrl.trim()}`);
-  }
-  return lines.join('\n');
-}

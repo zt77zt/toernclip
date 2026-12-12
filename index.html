@@ -73,6 +73,15 @@
       <section class="card">
         <h2>4. Video erstellen</h2>
         <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
+        <div class="lang-row">
+          <label class="field">Sprache im Film
+            <select id="lang-primary"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option></select>
+          </label>
+          <label class="field">Zweite Sprache
+            <select id="lang-second"><option value="">keine</option><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option></select>
+          </label>
+        </div>
+        <p class="hint" id="lang-hint"></p>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
       </section>
 

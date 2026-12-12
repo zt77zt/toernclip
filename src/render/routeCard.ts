@@ -1,5 +1,6 @@
 import { VIDEO } from '../config';
-import { formatDurationHm, formatNm, type RouteData } from '../route/gpx';
+import { formatDurationHm, type RouteData } from '../route/gpx';
+import { FilmText } from '../i18n';
 import { landTiles } from '../route/land';
 import type { DayInfo } from './cards';
 import { drawCardBackground, routeLabel } from './cards';
@@ -195,8 +196,8 @@ export interface RouteCardOptions {
   headline?: string;
   startLabel?: string;
   endLabel?: string;
-  /** Zeile unter den Seemeilen, z. B. "in 12 Tagen" */
-  statsSub?: string;
+  /** Zeile(n) unter den Seemeilen, z. B. "12 Tage auf See" (zweisprachig zwei Zeilen) */
+  statsSub?: string[];
   /** Punktindizes, an denen ein Tag endet (kleine Markierungen) */
   dayEnds?: number[];
   /** Dauer der Linienanimation in Sekunden */
@@ -209,6 +210,7 @@ export function drawRouteCard(
   info: DayInfo,
   local: number,
   opts: RouteCardOptions = {},
+  ft: FilmText = new FilmText(),
 ): void {
   const drawSec = opts.drawSec ?? DRAW_SEC;
   const W = VIDEO.width;
@@ -246,7 +248,7 @@ export function drawRouteCard(
   ctx.globalAlpha = base * smooth(local / 0.5);
   ctx.font = font(600, 46);
   ctx.fillStyle = ACCENT;
-  const head = opts.headline ?? (routeLabel(info) || 'Route des Tages');
+  const head = opts.headline ?? (routeLabel(info) || ft.line('routeOfDay'));
   ctx.fillText(head, W / 2, 170, W - 160);
   // Nordpfeil
   ctx.translate(W - 110, 300);
@@ -363,13 +365,13 @@ export function drawRouteCard(
     ctx.font = font(800, 96);
     ctx.fillStyle = '#ffffff';
     const y = 1540 + (1 - stats) * 20;
-    ctx.fillText(formatNm(route.distanceNm), W / 2, y);
-    const sub = opts.statsSub ?? (route.durationSec ? `${formatDurationHm(route.durationSec)} unterwegs` : '');
-    if (sub) {
-      ctx.font = font(500, 44);
+    ctx.fillText(ft.nm(route.distanceNm), W / 2, y);
+    const sub = opts.statsSub ?? (route.durationSec ? ft.t('underway', formatDurationHm(route.durationSec)) : []);
+    sub.forEach((line, i) => {
+      ctx.font = i ? 'italic ' + font(400, 38) : font(500, 44);
       ctx.fillStyle = MUTED;
-      ctx.fillText(sub, W / 2, y + 116);
-    }
+      ctx.fillText(line, W / 2, y + 116 + i * 56);
+    });
     ctx.restore();
   }
 
@@ -380,7 +382,7 @@ export function drawRouteCard(
     ctx.fillStyle = MUTED;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('Karte: © OpenStreetMap-Mitwirkende', W - 30, H - 24);
+    ctx.fillText(ft.t('map')[0], W - 30, H - 24);
     ctx.restore();
   }
 }
