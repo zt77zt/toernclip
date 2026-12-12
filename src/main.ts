@@ -4,7 +4,7 @@ import { FILL_MAX_ASPECT, MAX_ITEMS, VIDEO } from './config';
 import { CLIP_FITS, type ClipFit } from './render/drawClip';
 import { AiPanel } from './ui/aiPanel';
 import { AiToernPanel } from './ui/aiToernPanel';
-import { ClipReader, isVideoFile, probeClip } from './media/clip';
+import { ClipReader, type ClipTrim, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
 import { endSeconds, hasEnd, hasTitle, TITLE_SEC, type DayInfo } from './render/cards';
@@ -58,6 +58,88 @@ interface Item {
   meta?: PhotoMeta | null;
   /** Aus der Galerie geteilt: Schlüssel im Eingangskorb (bleibt bis Entfernen oder „Neuer Tag“) */
   shareKey?: string;
+  /** Nur Clips: von Hand gekürzt (Sekunden ab Clipbeginn); ohne Angabe läuft der Clip voll */
+  trim?: ClipTrim;
+  trimOpen?: boolean;
+  /** Vorschau-Video zum Kürzen */
+  videoUrl?: string;
+}
+
+/** Länge, mit der ein Clip in den Film kommt */
+function clipLen(it: Item): number {
+  const d = it.duration ?? 0;
+  return it.trim ? Math.max(0, Math.min(d, it.trim.end) - it.trim.start) : d;
+}
+
+/** Bereich „✂️ Kürzen“ unter einem Clip: Anfang/Ende mit Vorschau. Nie automatisch. */
+function trimEditor(it: Item): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'trim-box';
+  const d = it.duration ?? 0;
+  it.videoUrl ??= URL.createObjectURL(it.file);
+  const video = document.createElement('video');
+  video.src = it.videoUrl;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  const mk = (label: string, value: number) => {
+    const l = document.createElement('label');
+    l.className = 'trim-row';
+    const span = document.createElement('span');
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.min = '0';
+    r.max = String(d);
+    r.step = '0.1';
+    r.value = String(value);
+    l.append(span, r);
+    return { l, span, r, label };
+  };
+  const a = mk('Anfang', it.trim?.start ?? 0);
+  const b = mk('Ende', it.trim?.end ?? d);
+  const info = document.createElement('p');
+  info.className = 'hint';
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'btn btn-secondary small';
+  reset.textContent = '↺ Ganzen Clip nehmen';
+  const sec = (x: number) => (x < 60 ? `${x.toFixed(1).replace('.', ',')} s` : `${fmtDuration(x)} min`);
+  const update = (moved: 'a' | 'b' | null) => {
+    let s = Number(a.r.value);
+    let e = Number(b.r.value);
+    if (e - s < 1) {
+      if (moved === 'a') s = Math.max(0, e - 1);
+      else e = Math.min(d, s + 1);
+      a.r.value = String(s);
+      b.r.value = String(e);
+    }
+    it.trim = s > 0.05 || e < d - 0.05 ? { start: s, end: e } : undefined;
+    a.span.textContent = `${a.label} ${sec(s)}`;
+    b.span.textContent = `${b.label} ${sec(e)}`;
+    info.textContent = it.trim ? `Im Film: ${sec(e - s)} von ${sec(d)}.` : `Der Clip läuft voll (${sec(d)}).`;
+    reset.hidden = !it.trim;
+    if (moved && video.readyState >= 1) video.currentTime = moved === 'a' ? s : Math.max(0, e - 0.05);
+    const num = box.closest('li')?.querySelector('.num');
+    if (num) num.textContent = num.textContent!.replace(/Clip .*$/, clipLabel(it));
+  };
+  a.r.oninput = () => update('a');
+  b.r.oninput = () => update('b');
+  a.r.onchange = b.r.onchange = () => updateSummary();
+  reset.onclick = () => {
+    a.r.value = '0';
+    b.r.value = String(d);
+    update(null);
+    updateSummary();
+  };
+  video.addEventListener('loadedmetadata', () => (video.currentTime = Number(a.r.value)), { once: true });
+  box.append(video, a.l, b.l, info, reset);
+  update(null);
+  return box;
+}
+
+function clipLabel(it: Item): string {
+  if (it.state !== 'ready') return `Clip ${it.state === 'loading' ? '…' : '⚠️'}`;
+  return it.trim ? `Clip ${fmtDuration(clipLen(it))} ✂️ (von ${fmtDuration(it.duration ?? 0)})` : `Clip ${fmtDuration(it.duration ?? 0)}`;
 }
 
 /** Wo das Foto auf der Tagesroute liegt (null: nicht zuordenbar oder ausgeschaltet) */
@@ -393,6 +475,19 @@ function renderList(): void {
         };
         li.append(sel);
       }
+      if (it.kind === 'clip' && it.state === 'ready' && (it.duration ?? 0) > 1.5) {
+        const tb = document.createElement('button');
+        tb.type = 'button';
+        tb.className = 'trim-btn';
+        tb.textContent = it.trimOpen ? '✂️ Fertig' : it.trim ? '✂️ Gekürzt – ändern' : '✂️ Kürzen (optional)';
+        tb.disabled = busy;
+        tb.onclick = () => {
+          it.trimOpen = !it.trimOpen;
+          renderList();
+        };
+        li.append(tb);
+        if (it.trimOpen && !busy) li.append(trimEditor(it));
+      }
       const cap = li.querySelector<HTMLInputElement>('.caption')!;
       cap.value = it.caption;
       cap.disabled = busy;
@@ -402,7 +497,7 @@ function renderList(): void {
       li.querySelector('.num')!.textContent =
         it.kind === 'photo'
           ? `${i + 1} · Foto${photoPlaceOf(it) ? ' · 📍 Karte' : ''}`
-          : `${i + 1} · Clip ${it.state === 'ready' ? fmtDuration(it.duration ?? 0) : it.state === 'loading' ? '…' : '⚠️'}`;
+          : `${i + 1} · ${clipLabel(it)}`;
       const name = li.querySelector<HTMLElement>('.name')!;
       name.textContent = it.state === 'error' ? (it.error ?? 'Fehler') : it.file.name;
       if (it.state === 'error') name.classList.add('error');
@@ -447,7 +542,7 @@ function plannedTimeline(): TimelineItem[] {
   if (hasTitle(day)) out.push({ kind: 'still', duration: TITLE_SEC });
   if (routePanel.getRoute()) out.push({ kind: 'still', duration: ROUTE_SEC + routeExtraSec(mapPhotoCount()) });
   for (const it of items) {
-    out.push(it.kind === 'clip' ? { kind: 'clip', duration: it.duration ?? 0 } : { kind: 'still', duration: VIDEO.photoSec });
+    out.push(it.kind === 'clip' ? { kind: 'clip', duration: clipLen(it) } : { kind: 'still', duration: VIDEO.photoSec });
   }
   if (hasEnd(day)) out.push({ kind: 'still', duration: endSeconds(day) });
   return out;
@@ -497,6 +592,7 @@ function move(i: number, d: number): void {
 
 function remove(i: number): void {
   if (items[i].kind === 'photo') URL.revokeObjectURL(items[i].thumbUrl);
+  if (items[i].videoUrl) URL.revokeObjectURL(items[i].videoUrl!);
   const key = items[i].shareKey;
   if (key) void dropFromInbox(key);
   items.splice(i, 1);
@@ -547,7 +643,7 @@ async function render(): Promise<void> {
         if (place) mapPhotos.push({ img: photo.image, w: photo.image.width, h: photo.image.height, index: place.index });
         sceneItems.push({ kind: 'photo', photo, caption });
       } else {
-        sceneItems.push({ kind: 'clip', clip: await ClipReader.open(it.file), caption, fit: it.fit });
+        sceneItems.push({ kind: 'clip', clip: await ClipReader.open(it.file, it.trim), caption, fit: it.fit });
       }
     }
     if (hasEnd(day)) {
@@ -624,7 +720,10 @@ function startNewDay(): void {
   if (busy) return;
   const unsaved = !resultCard.hidden && resultKind.kind === 'day' && !resultSaved;
   if (unsaved && !window.confirm('Der Tagesfilm ist noch nicht im Törn gespeichert. Trotzdem neuen Tag beginnen?')) return;
-  for (const it of items) if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
+  for (const it of items) {
+    if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
+    if (it.videoUrl) URL.revokeObjectURL(it.videoUrl);
+  }
   items = [];
   void clearInbox();
   shareNote.hidden = true;

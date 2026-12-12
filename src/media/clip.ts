@@ -59,6 +59,11 @@ export async function probeClip(file: File): Promise<ClipInfo> {
  * Liefert Bild für Bild in aufsteigender Zeit. Für den Export reicht das: die Zeit läuft nur vorwärts,
  * es wird nie zurückgesprungen. Bei 60-fps-Clips wird jedes zweite Bild übersprungen.
  */
+export interface ClipTrim {
+  start: number;
+  end: number;
+}
+
 export class ClipReader {
   readonly fillsFrame: boolean;
   private iter: AsyncGenerator<VideoSample, void, unknown> | null = null;
@@ -77,17 +82,20 @@ export class ClipReader {
     this.fillsFrame = width / height <= FILL_MAX_ASPECT;
   }
 
-  static async open(file: Blob): Promise<ClipReader> {
+  /** trim: optional von Hand gekürzt, Sekunden ab Clipbeginn (nie automatisch). */
+  static async open(file: Blob, trim?: ClipTrim | null): Promise<ClipReader> {
     const { input, track } = await openTrack(file);
-    const t0 = await track.getFirstTimestamp();
-    const end = await track.computeDuration();
+    const first = await track.getFirstTimestamp();
+    const full = Math.max(0, (await track.computeDuration()) - first);
+    const start = trim ? Math.min(Math.max(0, trim.start), full) : 0;
+    const end = trim ? Math.min(full, Math.max(start, trim.end)) : full;
     return new ClipReader(
       input,
       new VideoSampleSink(track),
-      t0,
+      first + start,
       await track.getDisplayWidth(),
       await track.getDisplayHeight(),
-      Math.max(0, end - t0),
+      Math.max(0, end - start),
     );
   }
 
@@ -95,7 +103,7 @@ export class ClipReader {
   async frameAt(tau: number): Promise<VideoSample | null> {
     const target = this.t0 + tau + 1e-4;
     if (!this.iter) {
-      this.iter = this.sink.samples();
+      this.iter = this.sink.samples(this.t0);
       this.current = await this.pull();
       this.next = await this.pull();
     }
