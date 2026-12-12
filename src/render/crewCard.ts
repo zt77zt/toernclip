@@ -18,7 +18,42 @@ export function crewSeconds(n: number): number {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Abspann: „Crew“, Skipper und alle Crewmitglieder mit Funktion, nacheinander eingeblendet. */
+/**
+ * Kurznamen für das Crew-Bild: nur der Vorname (erstes Wort). Kommt ein Vorname mehrfach vor
+ * (auch der Skipper-Name zählt mit), bekommen die Betroffenen den Anfang des Nachnamens
+ * (letztes Wort) dazu, so viele Buchstaben wie nötig: „Anna M.“, „Anna Mü.“.
+ */
+export function shortNames(names: string[], fixed: string[] = []): string[] {
+  const parts = names.map((n) => {
+    const w = n.trim().split(/\s+/).filter(Boolean);
+    return { first: w[0] ?? '', last: w.length > 1 ? Array.from(w[w.length - 1]) : [] };
+  });
+  const k = parts.map(() => 0);
+  const show = (i: number) => {
+    const { first, last } = parts[i];
+    if (k[i] === 0 || !last.length) return first;
+    if (k[i] >= last.length) return `${first} ${last.join('')}`;
+    return `${first} ${last.slice(0, k[i]).join('')}.`;
+  };
+  const key = (s: string) => s.toLocaleLowerCase();
+  for (let round = 0; round < 40; round++) {
+    const shown = parts.map((_, i) => show(i));
+    const count = new Map<string, number>();
+    for (const f of fixed) count.set(key(f.trim()), (count.get(key(f.trim())) ?? 0) + 1);
+    for (const s of shown) count.set(key(s), (count.get(key(s)) ?? 0) + 1);
+    let changed = false;
+    shown.forEach((s, i) => {
+      if ((count.get(key(s)) ?? 0) > 1 && k[i] < parts[i].last.length) {
+        k[i]++;
+        changed = true;
+      }
+    });
+    if (!changed) return shown;
+  }
+  return parts.map((_, i) => show(i));
+}
+
+/** Crew-Bild nach dem Titel: „Crew“, Skipper und alle Crewmitglieder (nur Vornamen) mit Funktion. */
 export function drawCrewCard(ctx: CanvasRenderingContext2D, skipperName: string, crew: CrewMember[], local: number, ft: FilmText): void {
   const W = VIDEO.width;
   const H = VIDEO.height;
@@ -26,11 +61,12 @@ export function drawCrewCard(ctx: CanvasRenderingContext2D, skipperName: string,
   const base = ctx.globalAlpha;
   const rows: { name: string; role: string }[] = [];
   if (skipperName.trim()) rows.push({ name: skipperName.trim(), role: 'Skipper' });
-  for (const m of crew) {
-    if (!m.name.trim()) continue;
+  const members = crew.filter((m) => m.name.trim());
+  const short = shortNames(members.map((m) => m.name), skipperName.trim() ? [skipperName] : []);
+  members.forEach((m, i) => {
     const roles = [ft.langs.primary, ft.langs.second].filter((l): l is NonNullable<typeof l> => !!l).map((l) => cap(functionName(l, m.fn)));
-    rows.push({ name: m.name.trim(), role: [...new Set(roles)].join(' · ') });
-  }
+    rows.push({ name: short[i], role: [...new Set(roles)].join(' · ') });
+  });
   const n = rows.length;
   // Größe nach Anzahl: bis 6 Personen groß, sonst kleiner
   const nameSize = n <= 6 ? 64 : n <= 9 ? 52 : 42;
