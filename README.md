@@ -24,7 +24,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 
 ## Schritt 4 – Übergänge
 - Bibliothek in `src/transitions/`: jeder Übergang ist eine Funktion (Bild A, Bild B, Fortschritt 0..1)
-- Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom. Maritim: Welle, Segelwischer, Bullauge, Fernglas, Leuchtturm, Kompass
+- Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom, Umblättern, Polaroid, Kacheln, Kamerablitz. Maritim: Welle, Segelwischer, Bullauge, Fernglas, Leuchtturm, Kompass, Gischt, Eintauchen
 - Stile Gemischt (Standard), Ruhig, Maritim, Dynamisch; Zufall ohne direkte Wiederholung; „Neu würfeln“
 - Pro Schnitt von Hand wählbar (bleibt beim Würfeln), Auswahl pro Tag (Datum) gespeichert
 - Neuer Übergang: Funktion in `classic.ts`/`maritime.ts` anlegen und in `TRANSITIONS` (index.ts) eintragen
