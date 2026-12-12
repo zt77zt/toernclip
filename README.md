@@ -12,6 +12,9 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - 7c: Fotoauswahl: bis zu 30 Fotos laden (512 px an Haiku), Vorschlag mit Reihenfolge und Grund, antippen zum Ändern, Übernehmen fügt sie dem Tag hinzu (max. 10 Aufnahmen)
 - 7d/7f im Törn (`src/ai/toernTexts.ts`, `src/ui/aiToernPanel.ts`): WhatsApp-Nachricht an die Crew (Dankeschön-Link hängt die App selbst an), Törnbericht als Text oder HTML mit Etappentabelle aus den echten Daten, Instagram/Facebook-Text mit Hashtags, fünf Titel (als Törnname übernehmbar); Sprache DE/PL/EN wählbar; Crew nur mit Vornamen
 - 7e Törnlogbuch-PDF (`src/certificate/logbook.ts`): Deckblatt mit Gesamtroute, Summen und Etappen, eine Seite pro Tag mit Karte, Zahlen, Momenten und von Haiku formuliertem Logbucheintrag (sonst Tagestext); volle Namen nur im PDF auf dem Handy
+- Übergänge nach Stimmung (Karte 3, „Passend zu den Bildern wählen“): Haiku sieht kleine Vorschaubilder (384 px) und wählt pro Schnitt einen der vorhandenen Übergänge, mit kurzer Begründung; die Wahl ist festgelegt (✋) und bleibt änderbar
+- Vor dem Törn (im Törn, „KI-Texte zum Törn“): Infos-Feld pro Törn (localStorage `toernclip.ai.plan.<id>`), Einladung zum nächsten Törn als WhatsApp-Text, Crew-Briefing als PDF (`src/certificate/briefing.ts`: Treffpunkt, Ablauf, Bordkasse, Packliste zum Abhaken) plus Text
+- Jahresrückblick: Blogartikel über alle Törns eines Jahres, Summen und Tabelle aus den echten Daten, als Text oder HTML
 - 7f im Tag: Kurzinfo zur Bucht („Wusstest du?“, immer zum Prüfen), an den Tagestext anhängbar
 - Tagesfilme speichern jetzt auch Tagestext, Bildunterschriften und Stichworte (für Bericht und Logbuch)
 - Gesendet werden nie Videos, GPX-Punkte, Unterschrift oder Lizenz

@@ -13,6 +13,8 @@ export class TransitionsPanel {
   private date = '';
   private labels: string[] = [];
   private disabled = false;
+  /** Begründungen der KI pro Schnitt (nur bis zum nächsten Tag) */
+  private notes: string[] = [];
 
   constructor(
     private readonly styleBox: HTMLElement,
@@ -30,6 +32,7 @@ export class TransitionsPanel {
   setDate(date: string): void {
     if (date === this.date) return;
     this.date = date;
+    this.notes = [];
     let loaded: TransitionPlan | null = null;
     try {
       const raw = localStorage.getItem(KEY_PREFIX + date);
@@ -60,6 +63,21 @@ export class TransitionsPanel {
     this.rerollBtn.disabled = b;
     this.renderStyles();
     this.renderCuts();
+  }
+
+  /** Übernimmt die Vorschläge der KI als festgelegte Übergänge (✋), mit Begründung unter jedem Schnitt. */
+  applyChoices(picks: { id: string; why: string }[]): void {
+    const cuts = this.plan.cuts.map((c) => ({ ...c }));
+    picks.forEach((p, i) => {
+      if (i < cuts.length) cuts[i] = { id: getTransition(p.id).id, manual: true };
+    });
+    this.notes = picks.map((p) => p.why);
+    this.update({ ...this.plan, cuts });
+  }
+
+  /** Name des eingestellten Stils, z. B. „Maritim“. */
+  styleName(): string {
+    return STYLES.find((s) => s.id === this.plan.style)?.name ?? 'Gemischt';
   }
 
   sceneCuts(): SceneCut[] {
@@ -132,6 +150,7 @@ export class TransitionsPanel {
         sel.onchange = () => {
           const cuts = this.plan.cuts.map((c) => ({ ...c }));
           cuts[i] = { id: sel.value, manual: true };
+          this.notes[i] = '';
           this.update({ ...this.plan, cuts });
         };
 
@@ -149,10 +168,17 @@ export class TransitionsPanel {
           const others = cuts.map((c, k) => (k === i ? c : { ...c, manual: true }));
           const rolled = reroll({ ...this.plan, cuts: others });
           cuts[i] = { id: rolled.cuts[i].id, manual: false };
+          this.notes[i] = '';
           this.update({ ...this.plan, cuts });
         };
 
         li.append(lab, sel, reset);
+        if (this.notes[i]) {
+          const note = document.createElement('p');
+          note.className = 'cut-note hint';
+          note.textContent = `✨ ${this.notes[i]}`;
+          li.append(note);
+        }
         return li;
       }),
     );

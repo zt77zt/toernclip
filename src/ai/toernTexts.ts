@@ -203,3 +203,177 @@ export async function logbookEntries(c: ToernContext, lang: Lang, tone: Tone): P
   for (const e of data.entries) if (valid.has(e.date) && e.text.trim()) entries[e.date] = e.text.trim();
   return { entries, costUsd };
 }
+
+// ---- Vor dem Törn: Einladung und Crew-Briefing ----
+
+const PLAN_RULE =
+  'Termine, Uhrzeiten, Orte, Marina, Boot, Preise und freie Plätze nur so, wie sie in den Infos des Skippers stehen; ' +
+  'fehlt etwas, lass es weg oder schreib „folgt“. Nichts dazuerfinden.';
+
+/** Einladung zum nächsten Törn als WhatsApp-Text. Der aktuelle Törn liefert nur Erinnerungen als Aufhänger. */
+export async function invitation(c: ToernContext, plan: string, lang: Lang, tone: Tone): Promise<{ text: string; costUsd: number }> {
+  const content = [
+    `Infos des Skippers zum nächsten Törn:\n${plan.trim()}`,
+    c.days.length ? `Zur Erinnerung, der letzte gemeinsame Törn:\n${contextText(c, lang)}` : `Skipper: ${c.skipperName}`,
+    BI_NOTE,
+    `Schreibe eine WhatsApp-Einladung des Skippers zum nächsten Törn, auf ${LANG_FULL[lang]}. 5 bis 10 kurze Zeilen: ` +
+      'Lust machen, die wichtigsten Infos übersichtlich (gern mit Emojis als Aufzählung), Bitte um kurze Rückmeldung. ' +
+      (c.days.length ? 'Ein Satz darf an einen Höhepunkt des letzten Törns erinnern. ' : '') +
+      `Keine Links, keine Hashtags. Unterschreibe mit dem Namen des Skippers. ${PLAN_RULE} Ton: ${toneText(tone)}.`,
+  ];
+  const { data, costUsd } = await ask({ system: SYSTEM, content, schema: z.object({ text: z.string() }), maxTokens: 6000, toernId: c.toern.id });
+  return { text: data.text.trim(), costUsd };
+}
+
+export interface Briefing {
+  title: string;
+  intro: string;
+  sections: { heading: string; bullets: string[] }[];
+  packing: string[];
+  closing: string;
+}
+
+/** Crew-Briefing vor dem Törn: Treffpunkt, Ablauf, An Bord, Bordkasse, Packliste. */
+export async function briefing(c: ToernContext, plan: string, lang: Lang, tone: Tone): Promise<{ briefing: Briefing; costUsd: number }> {
+  const crew = (c.toern.crew ?? []).filter((m) => m.name.trim());
+  const names = shortNames(crew.map((m) => m.name), [c.skipperName]);
+  const y = c.toern.yacht;
+  const facts = [
+    `Törn: ${c.toern.name}`,
+    `Skipper: ${c.skipperName}`,
+    y?.name || y?.type ? `Yacht: ${[y.name, y.type, y.length].filter(Boolean).join(', ')}` : '',
+    crew.length ? `Crew: ${names.join(', ')}` : '',
+  ].filter(Boolean);
+  const { data, costUsd } = await ask({
+    system: SYSTEM,
+    content: [
+      facts.join('\n'),
+      `Infos des Skippers zum Törn:\n${plan.trim()}`,
+      `Schreibe ein Crew-Briefing für die Zeit vor dem Törn, auf ${LANG_FULL[lang]}. ` +
+        'title: kurz, intro: 2 bis 3 Sätze Begrüßung. ' +
+        'sections: 4 bis 6 Abschnitte mit je 2 bis 6 kurzen Stichpunkten, etwa Treffpunkt und Zeit, Anreise, Ablauf, Leben an Bord, Sicherheit, Bordkasse. ' +
+        'Bei Leben an Bord und Sicherheit darfst du allgemeine gute Seemannschaft nennen (weiche Reisetasche, helle Sohlen, Wasser sparen, Rettungsweste, Sonnenschutz). ' +
+        'packing: 14 bis 22 kurze Einträge für die Packliste (Kleidung, Ölzeug, Sonnenschutz, Ausweis, Krankenversicherungskarte, Medikamente usw.). ' +
+        `closing: 1 bis 2 Sätze mit Vorfreude. ${PLAN_RULE} Ton: ${toneText(tone)}. Kein Markdown.`,
+    ],
+    schema: z.object({
+      title: z.string(),
+      intro: z.string(),
+      sections: z.array(z.object({ heading: z.string(), bullets: z.array(z.string()) })),
+      packing: z.array(z.string()),
+      closing: z.string(),
+    }),
+    maxTokens: 12000,
+    toernId: c.toern.id,
+  });
+  return { briefing: data, costUsd };
+}
+
+export function briefingAsText(b: Briefing): string {
+  return [
+    b.title,
+    '',
+    b.intro,
+    '',
+    ...b.sections.flatMap((s) => [s.heading, ...s.bullets.map((x) => `• ${x}`), '']),
+    ...(b.packing.length ? ['🎒', ...b.packing.map((x) => `☐ ${x}`), ''] : []),
+    b.closing,
+  ].join('\n').trim();
+}
+
+// ---- Jahresrückblick ----
+
+export interface YearStats {
+  year: number;
+  toerns: number;
+  days: number;
+  nm: number;
+  hours: number;
+  nightHours: number;
+}
+
+export function yearStats(year: number, list: ToernContext[]): YearStats {
+  const s: YearStats = { year, toerns: 0, days: 0, nm: 0, hours: 0, nightHours: 0 };
+  for (const c of list) {
+    const ds = c.days.filter((d) => d.date.startsWith(String(year)));
+    if (!ds.length) continue;
+    s.toerns++;
+    s.days += ds.length;
+    for (const d of ds) {
+      s.nm += d.route?.distanceNm ?? 0;
+      s.hours += (d.route?.durationSec ?? 0) / 3600;
+      s.nightHours += (d.route?.nightSec ?? 0) / 3600;
+    }
+  }
+  return s;
+}
+
+export interface YearPost {
+  title: string;
+  intro: string;
+  toerns: { heading: string; text: string }[];
+  outro: string;
+}
+
+/** Blogartikel über alle Törns eines Jahres. Zahlen kommen aus den gespeicherten Tagen. */
+export async function yearReview(year: number, list: ToernContext[], lang: Lang, tone: Tone): Promise<{ post: YearPost; stats: YearStats; costUsd: number }> {
+  const inYear = list
+    .map((c) => ({ ...c, days: c.days.filter((d) => d.date.startsWith(String(year))) }))
+    .filter((c) => c.days.length)
+    .sort((a, b) => a.days.map((d) => d.date).sort()[0].localeCompare(b.days.map((d) => d.date).sort()[0]));
+  const stats = yearStats(year, inYear);
+  const ctx = inYear.map((c, i) => `### Törn ${i + 1}\n${contextText(c, lang)}`).join('\n\n');
+  const { data, costUsd } = await ask({
+    system: SYSTEM,
+    content: [
+      ctx,
+      `Summen ${year}: ${stats.toerns} Törns, ${stats.days} Tage auf See, ${fmt(stats.nm)} Seemeilen, ${fmt(stats.hours)} Stunden unterwegs` +
+        (stats.nightHours ? `, davon ${fmt(stats.nightHours)} Stunden nachts` : '') + '.',
+      BI_NOTE,
+      `Schreibe einen Jahresrückblick ${year} für den Segelblog des Skippers (www.tomzimi.eu), auf ${LANG_FULL[lang]}. ` +
+        `title kurz mit dem Jahr; intro 3 bis 5 Sätze mit den Summen; toerns genau ${inYear.length} Abschnitte in zeitlicher Reihenfolge, ` +
+        'heading mit Törnname und Revier, text 3 bis 5 Sätze mit Höhepunkten; outro 2 bis 4 Sätze mit Dank an alle Crews und Vorfreude aufs nächste Jahr. ' +
+        `Crew nur mit Vornamen. Ton: ${toneText(tone)}. Nur Fließtext, kein Markdown.`,
+    ],
+    schema: z.object({
+      title: z.string(),
+      intro: z.string(),
+      toerns: z.array(z.object({ heading: z.string(), text: z.string() })),
+      outro: z.string(),
+    }),
+    maxTokens: 16000,
+    toernId: null,
+  });
+  return { post: data, stats, costUsd };
+}
+
+export function yearAsText(p: YearPost): string {
+  return [p.title, '', p.intro, '', ...p.toerns.flatMap((t) => [t.heading, t.text, '']), p.outro].join('\n').trim();
+}
+
+/** HTML für den Blog mit Tabelle aller Törns des Jahres aus den echten Daten. */
+export function yearAsHtml(p: YearPost, year: number, list: ToernContext[], lang: Lang): string {
+  const head: Record<Lang, string[]> = {
+    de: ['Törn', 'Zeitraum', 'Tage', 'Seemeilen'],
+    pl: ['Rejs', 'Termin', 'Dni', 'Mile morskie'],
+    en: ['Voyage', 'Dates', 'Days', 'Nautical miles'],
+  };
+  const rows = list
+    .map((c) => ({ c, ds: c.days.filter((d) => d.date.startsWith(String(year))).sort((a, b) => a.date.localeCompare(b.date)) }))
+    .filter((x) => x.ds.length)
+    .sort((a, b) => a.ds[0].date.localeCompare(b.ds[0].date))
+    .map(({ c, ds }) => {
+      const nm = ds.reduce((s, d) => s + (d.route?.distanceNm ?? 0), 0);
+      return `<tr><td>${esc(c.toern.name)}</td><td>${esc(`${ds[0].date} – ${ds[ds.length - 1].date}`)}</td><td>${ds.length}</td><td>${nm.toFixed(1)}</td></tr>`;
+    });
+  const s = yearStats(year, list);
+  const tot = { de: 'Gesamt', pl: 'Razem', en: 'Total' }[lang];
+  return [
+    `<h1>${esc(p.title)}</h1>`,
+    `<p>${esc(p.intro)}</p>`,
+    ...p.toerns.map((t) => `<h2>${esc(t.heading)}</h2>\n<p>${esc(t.text)}</p>`),
+    `<p>${esc(p.outro)}</p>`,
+    `<table>\n<tr>${head[lang].map((h) => `<th>${h}</th>`).join('')}</tr>\n${rows.join('\n')}\n` +
+      `<tr><th>${tot}</th><th></th><th>${s.days}</th><th>${s.nm.toFixed(1)}</th></tr>\n</table>`,
+  ].join('\n');
+}

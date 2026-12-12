@@ -19,6 +19,8 @@ export interface AiToernHost {
   logbookExtras(): { skipperFull: string; crew: { name: string; fn: CrewFunction }[]; yacht: Yacht | null; boat: BoatKind | null; mapStyle: MapStyle };
   rename(name: string): Promise<void>;
   busy(): boolean;
+  /** Alle Törns mit ihren Tagen, für den Jahresrückblick */
+  allToerns(): Promise<{ toern: Toern; days: DayFilm[] }[]>;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -41,6 +43,11 @@ export class AiToernPanel {
   private htmlName = '';
   private langTouched = false;
   private readonly pdfRow = $<HTMLElement>('ait-pdf');
+  private readonly plan = $<HTMLTextAreaElement>('ait-plan');
+  private readonly planBtns = ['ait-invite', 'ait-briefing'].map((id) => $<HTMLButtonElement>(id));
+  private readonly year = $<HTMLSelectElement>('ait-year');
+  private readonly yearBtn = $<HTMLButtonElement>('ait-year-btn');
+  private years: number[] = [];
   private pdf: File | null = null;
 
   constructor(private readonly host: AiToernHost) {
@@ -53,6 +60,15 @@ export class AiToernPanel {
     social.onclick = () => void this.run('📱 Text wird geschrieben …', () => this.social());
     titles.onclick = () => void this.run('🏷️ Titel werden gesucht …', () => this.titles());
     this.lang.onchange = () => (this.langTouched = true);
+    const [invite, brief] = this.planBtns;
+    invite.onclick = () => void this.run('📨 Einladung wird geschrieben …', () => this.invite());
+    brief.onclick = () => void this.run('🧭 Briefing wird geschrieben … (dauert meist 15 bis 30 Sekunden)', () => this.briefing());
+    this.plan.oninput = () => {
+      const t = this.host.toern();
+      if (t) localStorage.setItem(`toernclip.ai.plan.${t.id}`, this.plan.value);
+    };
+    this.yearBtn.onclick = () => void this.run('📅 Jahresrückblick wird geschrieben … (dauert meist 20 bis 40 Sekunden)', () => this.yearPost());
+    this.box.addEventListener('toggle', () => void this.loadYears());
     this.copyBtn.onclick = () => void this.copy();
     this.shareBtn.onclick = () => void this.share();
     this.htmlBtn.onclick = () => this.downloadHtml();
@@ -73,12 +89,16 @@ export class AiToernPanel {
       this.actions.hidden = true;
       this.htmlBtn.hidden = true;
       this.titleList.replaceChildren();
+      this.plan.value = t ? (localStorage.getItem(`toernclip.ai.plan.${t.id}`) ?? '') : '';
+      void this.loadYears();
     }
     this.box.hidden = !aiAvailable() || !t;
     if (!this.langTouched) this.lang.value = this.host.defaultLang();
     const noDays = this.host.days().length === 0;
     const off = !navigator.onLine;
     for (const b of this.btns) b.disabled = this.working || this.host.busy() || off || noDays;
+    for (const b of this.planBtns) b.disabled = this.working || this.host.busy() || off;
+    this.yearBtn.disabled = this.working || this.host.busy() || off || this.years.length === 0;
     if (!this.working) {
       if (off) this.show('Offline: Die KI-Texte brauchen Internet.');
       else if (noDays && t) this.show('Speichere zuerst mindestens einen Tagesfilm in diesem Törn.');
@@ -125,6 +145,7 @@ export class AiToernPanel {
 
   private showText(text: string, html = '', htmlName = ''): void {
     this.titleList.replaceChildren();
+    this.pdfRow.hidden = true;
     this.out.hidden = false;
     this.out.value = text;
     this.actions.hidden = false;
@@ -160,6 +181,7 @@ export class AiToernPanel {
     this.out.hidden = true;
     this.actions.hidden = true;
     this.htmlBtn.hidden = true;
+    this.pdfRow.hidden = true;
     this.titleList.replaceChildren(
       ...titles.map((t) => {
         const box = document.createElement('div');
@@ -187,6 +209,10 @@ export class AiToernPanel {
     const c = this.ctx();
     const { entries, costUsd } = await m.logbookEntries(c, this.l, this.tone);
     this.show('📓 PDF wird gezeichnet …');
+    this.out.hidden = true;
+    this.actions.hidden = true;
+    this.htmlBtn.hidden = true;
+    this.titleList.replaceChildren();
     const { makeLogbook } = await import('../certificate/logbook');
     const x = this.host.logbookExtras();
     const base = { de: 'Toernlogbuch', pl: 'Dziennik-rejsu', en: 'Logbook' }[this.l];
@@ -208,6 +234,65 @@ export class AiToernPanel {
       `Logbuch fertig: ${c.days.length + 1} Seiten, ${Math.round(this.pdf.size / 1024)} KB (Kosten ${formatCost(costUsd)}).` +
       (missing ? ` Bei ${missing} Tagen steht der eigene Tagestext.` : '')
     );
+  }
+
+  private async loadYears(): Promise<void> {
+    const all = await this.host.allToerns().catch(() => []);
+    const ys = new Set<number>();
+    for (const x of all) for (const d of x.days) if (/^\d{4}/.test(d.date)) ys.add(Number(d.date.slice(0, 4)));
+    this.years = [...ys].sort((a, b) => b - a);
+    const keep = Number(this.year.value);
+    const own = this.host.days().map((d) => Number(d.date.slice(0, 4)))[0];
+    this.year.replaceChildren(...this.years.map((y) => new Option(String(y), String(y))));
+    if (this.years.includes(keep)) this.year.value = String(keep);
+    else if (own && this.years.includes(own)) this.year.value = String(own);
+    this.refresh();
+  }
+
+  private planText(): string {
+    const p = this.plan.value.trim();
+    if (!p) throw new AiError('Schreib zuerst ein paar Infos in das Feld „Infos für Einladung und Briefing“: Termin, Revier, Treffpunkt.');
+    return p;
+  }
+
+  private async invite(): Promise<string> {
+    const plan = this.planText();
+    const { text, costUsd } = await (await lib()).invitation(this.ctx(), plan, this.l, this.tone);
+    this.showText(text);
+    return `Fertig (Kosten ${formatCost(costUsd)}). Prüf Termine und Preise, dann „Teilen“ → WhatsApp.`;
+  }
+
+  private async briefing(): Promise<string> {
+    const plan = this.planText();
+    const m = await lib();
+    const c = this.ctx();
+    const { briefing, costUsd } = await m.briefing(c, plan, this.l, this.tone);
+    this.showText(m.briefingAsText(briefing));
+    this.show('🧭 PDF wird gezeichnet …');
+    const { makeBriefing } = await import('../certificate/briefing');
+    const x = this.host.logbookExtras();
+    const base = { de: 'Crew-Briefing', pl: 'Odprawa-zalogi', en: 'Crew-briefing' }[this.l];
+    this.pdf = await makeBriefing({
+      lang: this.l,
+      briefing,
+      toernName: c.toern.name,
+      yacht: x.yacht,
+      skipper: x.skipperFull,
+      crew: x.crew,
+      fileBase: `${base}-${safeName(c.toern.name.replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/ß/g, 'ss'))}`,
+    });
+    this.pdfRow.hidden = false;
+    return `Briefing fertig (Kosten ${formatCost(costUsd)}): PDF zum Teilen, darunter derselbe Text für WhatsApp. Prüf Termine und Beträge.`;
+  }
+
+  private async yearPost(): Promise<string> {
+    const year = Number(this.year.value);
+    const all = await this.host.allToerns();
+    const list: ToernContext[] = all.map((x) => ({ toern: x.toern, days: x.days, skipperName: this.host.skipperName() }));
+    const m = await lib();
+    const { post, stats, costUsd } = await m.yearReview(year, list, this.l, this.tone);
+    this.showText(m.yearAsText(post), m.yearAsHtml(post, year, list, this.l), `jahresrueckblick-${year}-${this.l}.html`);
+    return `Fertig: ${stats.toerns} Törns, ${stats.days} Tage, ${stats.nm.toFixed(1).replace('.', ',')} sm (Kosten ${formatCost(costUsd)}).`;
   }
 
   private async sharePdf(): Promise<void> {

@@ -12,12 +12,13 @@ import { Scene, type SceneItem } from './render/scene';
 import { buildTimeline, totalSeconds, type TimelineItem } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
+import { TRANSITIONS } from './transitions';
 import { RoutePanel } from './ui/routePanel';
 import { mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapStyle } from './render/routeCard';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
-import { requestPersistence, saveDay, type DayFilm } from './store/db';
+import { listDays, listToerns, requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
@@ -876,9 +877,33 @@ aiPanel = new AiPanel({
   busy: () => busy,
   room: () => MAX_ITEMS - items.length,
   addPhotos: addFiles,
+  filmElements: () => {
+    if (!items.length) return [];
+    const day = readDay();
+    const out: { label: string; text: string; src: Blob | string | null }[] = [];
+    if (hasTitle(day)) out.push({ label: 'Titel', text: `Titelbild mit Datum und Etappe ${day.start.trim()} → ${day.dest.trim()}`, src: null });
+    if (routePanel.getRoute()) out.push({ label: 'Route', text: 'animierte Routenkarte der gesegelten Strecke', src: null });
+    items.forEach((it, i) =>
+      out.push({
+        label: `${it.kind === 'clip' ? 'Drohnen-/Videoclip' : 'Foto'} ${i + 1}`,
+        text: it.caption.trim() ? `Bildunterschrift: ${it.caption.trim()}` : '',
+        src: it.state !== 'ready' ? null : it.kind === 'photo' ? it.file : it.thumbUrl || null,
+      }),
+    );
+    if (hasEnd(day))
+      out.push({ label: 'Schluss', text: `Schlussbild${day.bay.trim() ? ` mit Ankerplatz ${day.bay.trim()}` : ''}${day.dayText.trim() ? `, Tagestext: ${day.dayText.trim()}` : ''}`, src: null });
+    return out;
+  },
+  transitionIds: () => ({ ids: TRANSITIONS.map((t) => t.id), names: Object.fromEntries(TRANSITIONS.map((t) => [t.id, t.name])) }),
+  transitionStyle: () => transitions.styleName(),
+  applyTransitions: (picks) => transitions.applyChoices(picks),
 });
 
 aiToernPanel = new AiToernPanel({
+  allToerns: async () => {
+    const ts = await listToerns();
+    return Promise.all(ts.map(async (toern) => ({ toern, days: await listDays(toern.id) })));
+  },
   toern: () => toernPanel.currentToern(),
   days: () => toernPanel.days(),
   skipperName: () => skipper.name.trim() || 'Skipper',

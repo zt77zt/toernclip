@@ -88,6 +88,8 @@
         <h2>3. Übergänge</h2>
         <div class="seg" id="style-buttons" role="group" aria-label="Stil"></div>
         <button id="reroll-btn" class="btn btn-secondary">🎲 Neu würfeln</button>
+        <button id="ai-trans" class="btn btn-secondary" type="button" hidden>✨ Passend zu den Bildern wählen (KI)</button>
+        <p id="ai-trans-status" class="hint" hidden></p>
         <ol id="cut-list" class="cut-list"></ol>
         <p class="hint">Antippen und wählen, um einen Übergang festzulegen (✋). Festgelegte bleiben beim Würfeln erhalten, 🎲 gibt sie wieder frei. Die Auswahl wird pro Tag gespeichert.</p>
       </section>
@@ -218,6 +220,17 @@
           <button id="ait-social" class="btn btn-secondary" type="button">📱 Text für Instagram und Facebook</button>
           <button id="ait-titles" class="btn btn-secondary" type="button">🏷️ Titel für den Gesamtfilm vorschlagen</button>
           <button id="ait-logbook" class="btn btn-secondary" type="button">📓 Törnlogbuch als PDF</button>
+          <h3 class="ait-head">Vor dem Törn</h3>
+          <label class="field">Infos für Einladung und Briefing
+            <textarea id="ait-plan" rows="4" maxlength="1500" placeholder="z. B. 12.–19.9.2027, Kroatien ab Marina Kaštela, Bavaria 46, 2 Plätze frei, ca. 650 € pro Person, Treffen Samstag 15 Uhr am Steg C, Bordkasse 150 €"></textarea>
+          </label>
+          <button id="ait-invite" class="btn btn-secondary" type="button">📨 Einladung zum nächsten Törn</button>
+          <button id="ait-briefing" class="btn btn-secondary" type="button">🧭 Crew-Briefing als PDF</button>
+          <h3 class="ait-head">Jahresrückblick</h3>
+          <div class="lang-row">
+            <select id="ait-year" aria-label="Jahr"></select>
+            <button id="ait-year-btn" class="btn btn-secondary small" type="button">📅 Blogartikel zum Jahr</button>
+          </div>
           <div id="ait-pdf" class="lang-row" hidden>
             <button id="ait-pdf-share" class="btn btn-primary small" type="button">📤 Teilen</button>
             <button id="ait-pdf-download" class="btn btn-secondary small" type="button">⬇️ Speichern</button>

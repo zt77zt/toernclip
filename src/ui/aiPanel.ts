@@ -28,6 +28,11 @@ export interface AiHost {
   /** Wie viele Aufnahmen noch in den Tagesfilm passen */
   room(): number;
   addPhotos(files: File[]): void;
+  /** Elemente des Tagesfilms in Reihenfolge (Titel, Route, Aufnahmen, Schluss) */
+  filmElements(): { label: string; text: string; src: Blob | string | null }[];
+  transitionIds(): { ids: string[]; names: Record<string, string> };
+  transitionStyle(): string;
+  applyTransitions(picks: { id: string; why: string }[]): void;
 }
 
 const PICK_MAX = 30;
@@ -53,6 +58,8 @@ export class AiPanel {
   private readonly pickLabel = $<HTMLLabelElement>('ai-pick-label');
   private readonly pickGrid = $<HTMLElement>('ai-pick-grid');
   private readonly pickApply = $<HTMLButtonElement>('ai-pick-apply');
+  private readonly transBtn = $<HTMLButtonElement>('ai-trans');
+  private readonly transStatus = $<HTMLElement>('ai-trans-status');
   private pickFiles: File[] = [];
   private pickUrls: string[] = [];
   /** gewählte Fotos (Index in pickFiles) in Filmreihenfolge */
@@ -101,6 +108,7 @@ export class AiPanel {
       if (files.length) void this.pick(files);
     };
     this.pickApply.onclick = () => this.applyPicks();
+    this.transBtn.onclick = () => void this.transitions();
     window.addEventListener('online', () => this.refresh());
     window.addEventListener('offline', () => this.refresh());
     this.refresh();
@@ -115,6 +123,7 @@ export class AiPanel {
     this.undo = null;
     this.undoBtn.hidden = true;
     this.show('');
+    this.transStatus.hidden = true;
   }
 
   /** Sichtbarkeit und Knöpfe an den Zustand anpassen (Schlüssel, Netz, Filmsprache, Aufnahmen). */
@@ -130,6 +139,9 @@ export class AiPanel {
     this.pickLabel.classList.toggle('disabled', busy || offline);
     this.pickApply.disabled = busy;
     this.translateBtn.hidden = !this.host.langs().second;
+    this.transBtn.hidden = !on;
+    if (!on) this.transStatus.hidden = true;
+    this.transBtn.disabled = busy || offline || this.host.filmElements().length < 2;
     this.translateBtn.disabled = busy || offline;
     const d = this.host.day();
     this.factBtn.disabled = busy || offline || !(d.bay.trim() || d.dest.trim());
@@ -157,6 +169,44 @@ export class AiPanel {
     } catch (err) {
       console.error(err);
       this.show(err instanceof AiError ? err.message : `Fehler: ${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+
+  private async transitions(): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    this.refresh();
+    const say = (t: string, error = false) => {
+      this.transStatus.hidden = !t;
+      this.transStatus.textContent = t;
+      this.transStatus.classList.toggle('error', error);
+      this.transStatus.classList.toggle('hint', !error);
+    };
+    say('✨ Die Bilder werden angeschaut …');
+    try {
+      const els = this.host.filmElements();
+      const elements = [];
+      for (const e of els) {
+        elements.push({ label: e.label, text: e.text, image: e.src ? await imagePart(e.src, 384).catch(() => null) : null });
+      }
+      const { ids, names } = this.host.transitionIds();
+      const { cuts, costUsd } = await (await texts()).suggestTransitions({
+        elements,
+        ids,
+        names,
+        facts: this.facts(),
+        keywords: this.keywords.value,
+        styleName: this.host.transitionStyle(),
+        toernId: this.host.toernId(),
+      });
+      this.host.applyTransitions(cuts);
+      say(`${cuts.length} Übergänge gewählt (Kosten ${formatCost(costUsd)}). Sie sind festgelegt (✋), du kannst jeden noch ändern.`);
+    } catch (err) {
+      console.error(err);
+      say(err instanceof AiError ? err.message : `Fehler: ${err instanceof Error ? err.message : String(err)}`, true);
     } finally {
       this.working = false;
       this.refresh();

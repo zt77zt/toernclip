@@ -48,17 +48,17 @@ const T = {
 };
 const LOCALE: Record<Lang, string> = { de: 'de-DE', pl: 'pl-PL', en: 'en-GB' };
 
-const PW = 1654;
-const PH = 2339;
-const M = 130;
-const NAVY = '#0b2545';
-const GOLD = '#c8962e';
-const GREY = '#5b6b7b';
-const LINE = '#c9d2db';
+export const PW = 1654;
+export const PH = 2339;
+export const M = 130;
+export const NAVY = '#0b2545';
+export const GOLD = '#c8962e';
+export const GREY = '#5b6b7b';
+export const LINE = '#c9d2db';
 const FONT = 'system-ui, Roboto, "Segoe UI", sans-serif';
-const f = (w: number, s: number, italic = false) => `${italic ? 'italic ' : ''}${w} ${s}px ${FONT}`;
+export const f = (w: number, s: number, italic = false) => `${italic ? 'italic ' : ''}${w} ${s}px ${FONT}`;
 
-function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+export function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const out: string[] = [];
   for (const para of text.split(/\n+/)) {
     let line = '';
@@ -80,7 +80,7 @@ function hm(sec: number | null | undefined): string {
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`;
 }
 
-function page(): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function page(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = Object.assign(document.createElement('canvas'), { width: PW, height: PH });
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#fff';

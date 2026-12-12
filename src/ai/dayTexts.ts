@@ -218,3 +218,91 @@ export async function placeFact(
   });
   return { fact: clip(data.fact.trim(), 330), sure: data.sure, costUsd };
 }
+
+// ---- Übergänge nach Stimmung ----
+
+/** Kurzbeschreibung jedes Übergangs für die KI (Stimmung, wofür er passt). */
+const TRANSITION_MOODS: Record<string, string> = {
+  fade: 'Überblenden: ruhig, neutral, passt immer, gut für Stimmungsbilder und Sonnenuntergang',
+  'slide-left': 'Schieben nach links: zügig, Weiterfahrt, Ortswechsel',
+  'slide-up': 'Schieben nach oben: zügig, nach oben (Mast, Himmel, Drohne steigt)',
+  zoom: 'Zoom: Hineinzoomen auf ein Detail, Spannung, Ankunft',
+  'page-turn': 'Umblättern: wie im Fotoalbum, Erinnerung, neues Kapitel (gut nach dem Titel oder vor dem Schluss)',
+  polaroid: 'Polaroid: Schnappschuss, Crew- und Gruppenfotos, fröhlich',
+  tiles: 'Kacheln: lebhaft, viele Eindrücke, Hafenleben',
+  flash: 'Kamerablitz: Action, Party, Sprung ins Wasser, schneller Moment',
+  wave: 'Welle: Wasser, Meer, Segeln, Übergang zu Wasserbildern',
+  sail: 'Segelwischer: Segel, Wind, Fahrt unter Segeln',
+  porthole: 'Bullauge: Blick von Bord, unter Deck, Kabine, Pantry',
+  binoculars: 'Fernglas: Ausguck, Land in Sicht, Tiere wie Delfine, das Ziel taucht auf',
+  lighthouse: 'Leuchtturm: Hafen, Küste, Ansteuerung, Abend und Nacht',
+  compass: 'Kompass: Navigation, Kurs, Karte, Routenkarte',
+  spray: 'Gischt: sportliche Fahrt, Wellen, Krängung, Spritzwasser',
+  dive: 'Eintauchen: Baden, Schnorcheln, Unterwasser, Sprung ins Meer',
+};
+
+export interface FilmElement {
+  /** z. B. „Titel“, „Route“, „Aufnahme 3“, „Schluss“ */
+  label: string;
+  /** Beschreibung für Titel, Route und Schluss; Bildunterschrift bei Aufnahmen */
+  text: string;
+  image: ImagePart | null;
+}
+
+export interface TransitionPick {
+  id: string;
+  why: string;
+}
+
+/**
+ * Wählt für jeden Schnitt zwischen zwei Elementen des Tagesfilms einen der vorhandenen Übergänge,
+ * passend zu Bildinhalt und Stimmung. Gibt genau elements.length - 1 Einträge zurück (ungültige werden ersetzt).
+ */
+export async function suggestTransitions(opts: {
+  elements: FilmElement[];
+  ids: string[];
+  names: Record<string, string>;
+  facts: DayFacts;
+  keywords: string;
+  styleName: string;
+  toernId: string | null;
+}): Promise<{ cuts: TransitionPick[]; costUsd: number }> {
+  const { elements, ids } = opts;
+  const n = elements.length - 1;
+  const Schema = z.object({
+    cuts: z.array(z.object({ cut: z.number().int(), id: z.enum(ids as [string, ...string[]]), why: z.string() })),
+  });
+  const catalog = ids.map((id) => `- ${id}: ${TRANSITION_MOODS[id] ?? opts.names[id] ?? id}`).join('\n');
+  const content: (string | ImagePart)[] = [
+    `Fakten zum Tag:\n${factsText(opts.facts)}`,
+    `Stichworte des Skippers: ${opts.keywords.trim() || '(keine)'}`,
+    `Verfügbare Übergänge (nur diese ids verwenden):\n${catalog}`,
+    'Elemente des Films in Reihenfolge:',
+  ];
+  elements.forEach((e, k) => {
+    content.push(`Element ${k + 1} (${e.label})${e.text ? `: ${e.text}` : ''}`);
+    if (e.image) content.push(e.image);
+  });
+  content.push(
+    `Wähle für jeden der ${n} Schnitte einen Übergang. Schnitt k liegt zwischen Element k und Element k+1 (k = 1 bis ${n}). ` +
+      'Der Übergang soll zu beiden Bildern und zur Stimmung passen, zum Beispiel Wasser zu Wasser mit Welle, Baden mit Eintauchen, Crewfoto mit Polaroid. ' +
+      'Nimm nie zweimal hintereinander denselben Übergang und nutze möglichst viele verschiedene. ' +
+      `Der Skipper hat den Stil „${opts.styleName}“ eingestellt, nimm das als leichten Hinweis. ` +
+      'why ist ein kurzer Grund auf Deutsch, höchstens 8 Wörter.',
+  );
+  const { data, costUsd } = await ask({ system: SYSTEM_BASE, content, schema: Schema, maxTokens: 4000, toernId: opts.toernId });
+  const raw: TransitionPick[] = [];
+  for (let k = 1; k <= n; k++) {
+    const c = data.cuts.find((x) => x.cut === k) ?? data.cuts[k - 1];
+    raw.push({ id: c && ids.includes(c.id) ? c.id : 'fade', why: c?.why.trim() ?? '' });
+  }
+  const out: TransitionPick[] = [];
+  raw.forEach((c, k) => {
+    const prev = out[k - 1]?.id;
+    if (c.id !== prev) return out.push(c);
+    // direkte Wiederholung vermeiden: ersten Übergang nehmen, der weder vorher noch nachher vorkommt
+    const alt = ids.find((x) => x !== prev && x !== raw[k + 1]?.id) ?? 'fade';
+    out.push({ id: alt, why: 'Abwechslung' });
+  });
+  return { cuts: out, costUsd };
+}
