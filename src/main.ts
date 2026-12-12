@@ -17,7 +17,7 @@ import { RoutePanel } from './ui/routePanel';
 import { mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapStyle } from './render/routeCard';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
-import { contactLine, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
+import { contactLine, listLines, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
 import { listDays, listToerns, requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
@@ -116,6 +116,23 @@ for (const [k, id] of [
 }
 new SignaturePad($<HTMLCanvasElement>('sig-pad'), $<HTMLButtonElement>('sig-clear'), $<HTMLInputElement>('sig-input'), skipper.signature, (url) => {
   skipper = { ...skipper, signature: url };
+  saveSkipper(skipper);
+});
+for (const [k, id] of [
+  ['packList', 'sk-pack'],
+  ['boardRules', 'sk-rules'],
+] as const) {
+  const el = $<HTMLTextAreaElement>(id);
+  el.value = skipper[k];
+  el.addEventListener('input', () => {
+    skipper = { ...skipper, [k]: el.value };
+    saveSkipper(skipper);
+  });
+}
+const skAiExtras = $<HTMLInputElement>('sk-ai-extras');
+skAiExtras.checked = skipper.briefingAiExtras;
+skAiExtras.addEventListener('change', () => {
+  skipper = { ...skipper, briefingAiExtras: skAiExtras.checked };
   saveSkipper(skipper);
 });
 skContact.checked = skipper.contactInDayFilms;
@@ -900,6 +917,7 @@ aiPanel = new AiPanel({
 });
 
 aiToernPanel = new AiToernPanel({
+  briefingLists: () => ({ packing: listLines(skipper.packList), rules: listLines(skipper.boardRules), aiExtras: skipper.briefingAiExtras }),
   allToerns: async () => {
     const ts = await listToerns();
     return Promise.all(ts.map(async (toern) => ({ toern, days: await listDays(toern.id) })));

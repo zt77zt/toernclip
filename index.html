@@ -226,6 +226,7 @@
           </label>
           <button id="ait-invite" class="btn btn-secondary" type="button">📨 Einladung zum nächsten Törn</button>
           <button id="ait-briefing" class="btn btn-secondary" type="button">🧭 Crew-Briefing als PDF</button>
+          <p class="hint">Eigene Packliste und Bordregeln hinterlegst du unter ⚙️ Skipper, sie kommen in jedes Briefing.</p>
           <h3 class="ait-head">Jahresrückblick</h3>
           <div class="lang-row">
             <select id="ait-year" aria-label="Jahr"></select>
@@ -270,6 +271,15 @@
           </div>
           <input id="sig-input" type="file" accept="image/*" hidden />
         </div>
+        <h3 class="sub-head">Für das Crew-Briefing</h3>
+        <label class="field">Meine Packliste (ein Eintrag pro Zeile)
+          <textarea id="sk-pack" rows="6" maxlength="3000" placeholder="Sägemesser&#10;Stirnlampe&#10;Segelhandschuhe"></textarea>
+        </label>
+        <label class="field">Meine Bordregeln und Sicherheit (ein Eintrag pro Zeile)
+          <textarea id="sk-rules" rows="6" maxlength="3000" placeholder="Rettungsweste nachts und ab 4 Bft&#10;Nie allein an Deck in der Nacht&#10;Gasventil nach dem Kochen schließen"></textarea>
+        </label>
+        <label class="check"><input type="checkbox" id="sk-ai-extras" /> KI darf beide Listen um Fehlendes ergänzen</label>
+        <p class="hint">Deine Einträge stehen in jedem Briefing genau so drin (bei Polnisch und Englisch übersetzt). Was die KI ergänzt, zeigt die App nach dem Erstellen an.</p>
       </details>
 
       <details class="card" id="ai-settings">

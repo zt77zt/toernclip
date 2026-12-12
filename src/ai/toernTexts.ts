@@ -233,8 +233,28 @@ export interface Briefing {
   closing: string;
 }
 
-/** Crew-Briefing vor dem Törn: Treffpunkt, Ablauf, An Bord, Bordkasse, Packliste. */
-export async function briefing(c: ToernContext, plan: string, lang: Lang, tone: Tone): Promise<{ briefing: Briefing; costUsd: number }> {
+export interface OwnLists {
+  /** eigene Packliste des Skippers (Deutsch), wird immer übernommen */
+  packing: string[];
+  /** eigene Bordregeln und Sicherheit (Deutsch), werden immer übernommen */
+  rules: string[];
+  /** KI darf ergänzen */
+  aiExtras: boolean;
+}
+
+const RULES_HEAD: Record<Lang, string> = { de: 'Bordregeln und Sicherheit', pl: 'Zasady na pokładzie i bezpieczeństwo', en: 'On board and safety' };
+
+/**
+ * Crew-Briefing vor dem Törn: Treffpunkt, Ablauf, Bordkasse usw. von der KI,
+ * Packliste und Bordregeln aus den eigenen Listen des Skippers (bei PL/EN übersetzt), auf Wunsch ergänzt.
+ */
+export async function briefing(
+  c: ToernContext,
+  plan: string,
+  lang: Lang,
+  tone: Tone,
+  own: OwnLists,
+): Promise<{ briefing: Briefing; extras: { packing: string[]; rules: string[] }; costUsd: number }> {
   const crew = (c.toern.crew ?? []).filter((m) => m.name.trim());
   const names = shortNames(crew.map((m) => m.name), [c.skipperName]);
   const y = c.toern.yacht;
@@ -244,29 +264,66 @@ export async function briefing(c: ToernContext, plan: string, lang: Lang, tone: 
     y?.name || y?.type ? `Yacht: ${[y.name, y.type, y.length].filter(Boolean).join(', ')}` : '',
     crew.length ? `Crew: ${names.join(', ')}` : '',
   ].filter(Boolean);
+  const translate = lang !== 'de';
+  const list = (xs: string[]) => xs.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  const ownText = [
+    own.packing.length ? `Eigene Packliste des Skippers:\n${list(own.packing)}` : 'Eigene Packliste des Skippers: (leer)',
+    own.rules.length ? `Eigene Bordregeln und Sicherheit des Skippers:\n${list(own.rules)}` : 'Eigene Bordregeln des Skippers: (leer)',
+  ].join('\n\n');
+  const listRule =
+    (translate
+      ? `ownPacking und ownRules: die eigenen Listen des Skippers Eintrag für Eintrag auf ${LANG_FULL[lang]} übersetzt, gleiche Anzahl und Reihenfolge, nichts weglassen, nichts hinzufügen. `
+      : 'ownPacking und ownRules: leer lassen (die eigenen Listen werden unverändert übernommen). ') +
+    (own.aiExtras
+      ? 'extraPacking: was in der eigenen Packliste noch fehlt (Kleidung, Ölzeug, Sonnenschutz, Ausweis, Krankenversicherungskarte, Medikamente usw.), ' +
+        `zusammen höchstens 22 Einträge mit der eigenen Liste, nichts doppelt. extraRules: 0 bis 5 fehlende Punkte guter Seemannschaft (Rettungsweste, Wasser sparen, helle Sohlen), nichts doppelt. `
+      : 'extraPacking und extraRules: leer lassen. ');
   const { data, costUsd } = await ask({
     system: SYSTEM,
     content: [
       facts.join('\n'),
       `Infos des Skippers zum Törn:\n${plan.trim()}`,
+      ownText,
       `Schreibe ein Crew-Briefing für die Zeit vor dem Törn, auf ${LANG_FULL[lang]}. ` +
         'title: kurz, intro: 2 bis 3 Sätze Begrüßung. ' +
-        'sections: 4 bis 6 Abschnitte mit je 2 bis 6 kurzen Stichpunkten, etwa Treffpunkt und Zeit, Anreise, Ablauf, Leben an Bord, Sicherheit, Bordkasse. ' +
-        'Bei Leben an Bord und Sicherheit darfst du allgemeine gute Seemannschaft nennen (weiche Reisetasche, helle Sohlen, Wasser sparen, Rettungsweste, Sonnenschutz). ' +
-        'packing: 14 bis 22 kurze Einträge für die Packliste (Kleidung, Ölzeug, Sonnenschutz, Ausweis, Krankenversicherungskarte, Medikamente usw.). ' +
+        'sections: 3 bis 5 Abschnitte mit je 2 bis 6 kurzen Stichpunkten, etwa Treffpunkt und Zeit, Anreise, Ablauf, Leben an Bord, Bordkasse. ' +
+        'Kein Abschnitt zu Sicherheit oder Bordregeln und keine Packliste in sections, die kommen getrennt. ' +
+        listRule +
         `closing: 1 bis 2 Sätze mit Vorfreude. ${PLAN_RULE} Ton: ${toneText(tone)}. Kein Markdown.`,
     ],
     schema: z.object({
       title: z.string(),
       intro: z.string(),
       sections: z.array(z.object({ heading: z.string(), bullets: z.array(z.string()) })),
-      packing: z.array(z.string()),
+      ownPacking: z.array(z.string()),
+      ownRules: z.array(z.string()),
+      extraPacking: z.array(z.string()),
+      extraRules: z.array(z.string()),
       closing: z.string(),
     }),
     maxTokens: 12000,
     toernId: c.toern.id,
   });
-  return { briefing: data, costUsd };
+  // eigene Einträge: Original (Deutsch) oder Übersetzung, wenn sie vollständig ist
+  const mine = (orig: string[], tr: string[]) =>
+    translate && tr.length === orig.length && tr.every((x) => x.trim()) ? tr.map((x) => x.trim()) : orig;
+  const key = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const extra = (base: string[], add: string[]) => {
+    if (!own.aiExtras) return [];
+    const seen = new Set(base.map(key));
+    return add.map((x) => x.trim()).filter((x) => x && !seen.has(key(x)) && (seen.add(key(x)), true));
+  };
+  const packing = mine(own.packing, data.ownPacking);
+  const rules = mine(own.rules, data.ownRules);
+  const exP = extra([...packing, ...own.packing], data.extraPacking).slice(0, Math.max(0, 30 - packing.length));
+  const exR = extra([...rules, ...own.rules], data.extraRules).slice(0, 8);
+  const sections = data.sections.filter((s) => s.bullets.length);
+  if (rules.length + exR.length) sections.push({ heading: RULES_HEAD[lang], bullets: [...rules, ...exR] });
+  return {
+    briefing: { title: data.title, intro: data.intro, sections, packing: [...packing, ...exP], closing: data.closing },
+    extras: { packing: exP, rules: exR },
+    costUsd,
+  };
 }
 
 export function briefingAsText(b: Briefing): string {

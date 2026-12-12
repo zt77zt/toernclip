@@ -21,6 +21,8 @@ export interface AiToernHost {
   busy(): boolean;
   /** Alle Törns mit ihren Tagen, für den Jahresrückblick */
   allToerns(): Promise<{ toern: Toern; days: DayFilm[] }[]>;
+  /** eigene Packliste und Bordregeln aus den Skipper-Einstellungen */
+  briefingLists(): { packing: string[]; rules: string[]; aiExtras: boolean };
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -266,7 +268,8 @@ export class AiToernPanel {
     const plan = this.planText();
     const m = await lib();
     const c = this.ctx();
-    const { briefing, costUsd } = await m.briefing(c, plan, this.l, this.tone);
+    const own = this.host.briefingLists();
+    const { briefing, extras, costUsd } = await m.briefing(c, plan, this.l, this.tone, own);
     this.showText(m.briefingAsText(briefing));
     this.show('🧭 PDF wird gezeichnet …');
     const { makeBriefing } = await import('../certificate/briefing');
@@ -282,7 +285,16 @@ export class AiToernPanel {
       fileBase: `${base}-${safeName(c.toern.name.replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/ß/g, 'ss'))}`,
     });
     this.pdfRow.hidden = false;
-    return `Briefing fertig (Kosten ${formatCost(costUsd)}): PDF zum Teilen, darunter derselbe Text für WhatsApp. Prüf Termine und Beträge.`;
+    const added = [...extras.packing, ...extras.rules];
+    const ownNote =
+      own.packing.length || own.rules.length
+        ? ` Deine ${own.packing.length} Packlisten-Einträge und ${own.rules.length} Bordregeln sind drin.`
+        : ' Eigene Packliste und Bordregeln kannst du in den Skipper-Einstellungen hinterlegen.';
+    return (
+      `Briefing fertig (Kosten ${formatCost(costUsd)}): PDF zum Teilen, darunter derselbe Text für WhatsApp. Prüf Termine und Beträge.` +
+      ownNote +
+      (added.length ? ` Von der KI ergänzt: ${added.join(', ')}.` : '')
+    );
   }
 
   private async yearPost(): Promise<string> {
