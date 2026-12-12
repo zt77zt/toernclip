@@ -1,0 +1,155 @@
+import { z } from 'zod';
+import type { FilmLangs, Lang } from '../i18n';
+import { ask, TONES, type ImagePart, type Tone } from './haiku';
+
+const LANG_FULL: Record<Lang, string> = { de: 'Deutsch', pl: 'Polnisch', en: 'Englisch' };
+
+export interface DayFacts {
+  date: string;
+  start: string;
+  dest: string;
+  bay: string;
+  /** Seemeilen, Fahrzeit (h), Durchschnitt und Höchsttempo (kn), Nachtstunden (h) */
+  nm?: number | null;
+  hours?: number | null;
+  avgKn?: number | null;
+  maxKn?: number | null;
+  nightHours?: number | null;
+}
+
+function factsText(f: DayFacts): string {
+  const out = [`Datum: ${f.date || 'unbekannt'}`];
+  if (f.start || f.dest) out.push(`Etappe: ${f.start || '?'} → ${f.dest || '?'}`);
+  if (f.bay) out.push(`Bucht/Ankerplatz am Abend: ${f.bay}`);
+  if (f.nm != null) out.push(`Strecke: ${f.nm.toFixed(1)} Seemeilen`);
+  if (f.hours != null) out.push(`Unterwegs: ${f.hours.toFixed(1)} Stunden`);
+  if (f.avgKn != null) out.push(`Durchschnitt: ${f.avgKn.toFixed(1)} kn`);
+  if (f.maxKn != null) out.push(`Höchsttempo: ${f.maxKn.toFixed(1)} kn`);
+  if (f.nightHours) out.push(`Davon nachts: ${f.nightHours.toFixed(1)} Stunden`);
+  return out.join('\n');
+}
+
+function langRule(langs: FilmLangs, maxChars: number): string {
+  if (!langs.second) return `Schreibe auf ${LANG_FULL[langs.primary]}, höchstens ${maxChars} Zeichen.`;
+  return (
+    `Schreibe jeden Text zweisprachig: zuerst ${LANG_FULL[langs.primary]}, dann „ / “ (Leerzeichen, Schrägstrich, Leerzeichen), ` +
+    `dann dieselbe Aussage auf ${LANG_FULL[langs.second]}. Jede Sprache höchstens ${maxChars} Zeichen. Kein weiterer „/“ im Text.`
+  );
+}
+
+const SYSTEM_BASE =
+  'Du hilfst einem Skipper, kurze Texte für ein Erinnerungsvideo eines Segeltags zu schreiben. ' +
+  'Die Texte erscheinen im Video vor der Crew. Erfinde keine Ereignisse, Tiere, Namen oder Orte, die nicht in den Stichworten, ' +
+  'den Fakten oder deutlich auf den Bildern zu sehen sind. Ortsnamen bleiben unübersetzt. Keine Hashtags, keine Anführungszeichen um den ganzen Text. ' +
+  'Emojis höchstens eines pro Text und nur, wenn es passt.';
+
+export interface DayVariant {
+  dayText: string;
+  captions: string[];
+}
+
+const VariantsSchema = z.object({
+  variants: z.array(
+    z.object({
+      dayText: z.string(),
+      captions: z.array(z.string()),
+    }),
+  ),
+});
+
+export interface SuggestInput {
+  facts: DayFacts;
+  keywords: string;
+  /** Pro Aufnahme in Filmreihenfolge: Bild und schon vorhandene Bildunterschrift */
+  media: { image: ImagePart | null; kind: 'photo' | 'clip'; caption: string }[];
+  langs: FilmLangs;
+  tone: Tone;
+  toernId?: string | null;
+}
+
+/** Drei Vorschläge für Tagestext und Bildunterschriften. */
+export async function suggestDayTexts(i: SuggestInput): Promise<{ variants: DayVariant[]; costUsd: number }> {
+  const tone = TONES.find((t) => t.id === i.tone)?.prompt ?? TONES[0].prompt;
+  const content: (string | ImagePart)[] = [
+    `Fakten zum Tag:\n${factsText(i.facts)}`,
+    `Stichworte des Skippers: ${i.keywords.trim() || '(keine)'}`,
+  ];
+  i.media.forEach((m, n) => {
+    content.push(
+      `Aufnahme ${n + 1} (${m.kind === 'photo' ? 'Foto' : 'Videoclip, Standbild'})` +
+        (m.caption.trim() ? `, bisherige Bildunterschrift: „${m.caption.trim()}“` : ''),
+    );
+    if (m.image) content.push(m.image);
+  });
+  content.push(
+    `Schreibe genau 3 unterschiedliche Vorschläge. Jeder Vorschlag hat:\n` +
+      `- dayText: Text für das Schlussbild, 1 bis 3 Sätze. ${langRule(i.langs, 200)}\n` +
+      `- captions: genau ${i.media.length} Bildunterschriften, eine pro Aufnahme in derselben Reihenfolge, je 2 bis 7 Wörter. ` +
+      `${langRule(i.langs, 60)} Ist auf einem Bild nichts Besonderes zu sehen, darf die Bildunterschrift ein leerer Text sein.\n` +
+      `Ton: ${tone}.`,
+  );
+  const { data, costUsd } = await ask({
+    system: SYSTEM_BASE,
+    content,
+    schema: VariantsSchema,
+    maxTokens: 8000,
+    toernId: i.toernId,
+  });
+  const variants = data.variants.slice(0, 3).map((v) => ({
+    dayText: clip(v.dayText.trim(), 400),
+    captions: i.media.map((_, n) => clip((v.captions[n] ?? '').trim(), 120)),
+  }));
+  return { variants, costUsd };
+}
+
+const TranslateSchema = z.object({ texts: z.array(z.string()) });
+
+/**
+ * Übersetzt eigene Texte in die zweite Filmsprache und gibt sie im Format „Haupt / Zweit“ zurück.
+ * Texte, die schon „ / “ enthalten, bleiben unverändert.
+ */
+export async function translateTexts(
+  texts: string[],
+  langs: FilmLangs,
+  toernId: string | null = null,
+  maxLens: number[] = [],
+): Promise<{ texts: string[]; costUsd: number }> {
+  const second = langs.second;
+  if (!second) return { texts, costUsd: 0 };
+  const todo = texts.map((t, n) => ({ t: t.trim(), n })).filter((x) => x.t && !/\s\/\s/.test(x.t));
+  if (!todo.length) return { texts, costUsd: 0 };
+  const { data, costUsd } = await ask({
+    system: SYSTEM_BASE,
+    content: [
+      `Übersetze jeden der folgenden Texte. Hauptsprache ist ${LANG_FULL[langs.primary]}, zweite Sprache ${LANG_FULL[second]}. ` +
+        `Ist ein Text nicht in der Hauptsprache, übersetze ihn zuerst in die Hauptsprache. ` +
+        `Gib jeden Text so zurück: Hauptsprache, dann „ / “, dann zweite Sprache. Bedeutung, Länge und Ton beibehalten, Ortsnamen unverändert. ` +
+        `Gib genau ${todo.length} Texte in derselben Reihenfolge zurück.`,
+      todo.map((x, k) => `${k + 1}. ${x.t}`).join('\n'),
+    ],
+    schema: TranslateSchema,
+    maxTokens: 6000,
+    toernId,
+  });
+  const out = [...texts];
+  todo.forEach((x, k) => {
+    const r = data.texts[k]?.trim();
+    if (r) out[x.n] = clip(r, maxLens[x.n] ?? 400);
+  });
+  return { texts: out, costUsd };
+}
+
+function clip(s: string, max: number): string {
+  return s.length <= max ? s : s.slice(0, max - 1).trimEnd() + '…';
+}
+
+/** Kleiner Testaufruf für die Einstellungen. */
+export async function testConnection(): Promise<{ ok: boolean; costUsd: number }> {
+  const { data, costUsd } = await ask({
+    system: 'Antworte knapp.',
+    content: ['Antworte mit ok = true.'],
+    schema: z.object({ ok: z.boolean() }),
+    maxTokens: 1000,
+  });
+  return { ok: data.ok, costUsd };
+}

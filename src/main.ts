@@ -2,6 +2,7 @@ import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { FILL_MAX_ASPECT, MAX_ITEMS, VIDEO } from './config';
 import { CLIP_FITS, type ClipFit } from './render/drawClip';
+import { AiPanel } from './ui/aiPanel';
 import { ClipReader, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
@@ -206,6 +207,7 @@ void toernPanel.refresh();
 let items: Item[] = [];
 let nextId = 1;
 let busy = false;
+let aiPanel: AiPanel | null = null;
 let resultFile: File | null = null;
 let resultUrl: string | null = null;
 let abort: AbortController | null = null;
@@ -526,6 +528,7 @@ function startNewDay(): void {
   dayFields.dayText.value = '';
   localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
   routePanel.clear();
+  aiPanel?.reset();
   transitions.setDate(dayFields.date.value);
   resultCard.hidden = true;
   resultKind = { kind: 'saved' };
@@ -728,6 +731,7 @@ async function onLangChange(): Promise<void> {
     void toernPanel.refresh();
   }
   showLangs();
+  aiPanel?.refresh();
 }
 langPrimary.addEventListener('change', () => void onLangChange());
 langSecond.addEventListener('change', () => void onLangChange());
@@ -745,6 +749,7 @@ toernPanel.onCurrent = (t) => {
   crewPanel.set(t);
   certPanel.set(t, toernPanel.days(), currentLangs().primary);
   certPanel.setCrew(crewPanel.members());
+  aiPanel?.refresh();
 };
 showLangs();
 
@@ -802,6 +807,7 @@ function setBusy(b: boolean): void {
   toernPanel.setDisabled(b);
   certPanel.setDisabled(b);
   crewToggle.disabled = b;
+  aiPanel?.refresh();
 }
 
 function setProgress(fraction: number, text: string): void {
@@ -817,6 +823,27 @@ function showError(msg: string): void {
 function hideError(): void {
   errorText.hidden = true;
 }
+
+// Optionaler KI-Helfer (Schritt 7): erscheint nur mit eigenem API-Schlüssel
+aiPanel = new AiPanel({
+  day: readDay,
+  setDayText: (text) => {
+    dayFields.dayText.value = text;
+    dayFields.dayText.dispatchEvent(new Event('input'));
+  },
+  media: () =>
+    items.map((it) => ({ kind: it.kind, file: it.file, thumbUrl: it.thumbUrl, caption: it.caption, ready: it.state === 'ready' })),
+  setCaptions: (caps) => {
+    items.forEach((it, n) => {
+      if (caps[n] !== undefined) it.caption = caps[n];
+    });
+    renderList();
+  },
+  route: () => routePanel.getRoute(),
+  langs: currentLangs,
+  toernId: () => toernPanel.currentToern()?.id ?? null,
+  busy: () => busy,
+});
 
 transitions.setDate(dayFields.date.value);
 routePanel.dateChanged();

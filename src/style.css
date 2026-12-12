@@ -135,3 +135,9 @@ select { font: inherit; }
 .check { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-weight: 600; min-height: 48px; }
 .check input { width: 26px; height: 26px; accent-color: var(--accent); flex: none; }
 details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min-height: 40px; display: flex; align-items: center; }
+
+.ai-variants { display: grid; gap: 12px; margin-top: 12px; }
+.ai-variant { background: #12304d; border-radius: 12px; padding: 12px; }
+.ai-variant-head { font-weight: 700; color: var(--muted); font-size: 0.85rem; margin-bottom: 6px; }
+.ai-variant-text { margin: 0 0 8px; white-space: pre-wrap; }
+.ai-variant-caps { margin: 0 0 10px; padding-left: 1.4em; color: var(--muted); font-size: 0.95rem; }

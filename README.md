@@ -3,6 +3,14 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
+## Schritt 7 – KI-Helfer (optional, im Aufbau)
+
+- Nur mit eigenem Anthropic-API-Schlüssel (Einstellungen „KI-Helfer“, bleibt im localStorage) und Netz; ohne Schlüssel ist alles wie bisher
+- Modell Claude Haiku 5.5 (`claude-haiku-5-5`), direkt aus dem Browser über `@anthropic-ai/sdk` (`dangerouslyAllowBrowser`), Structured Outputs mit zod, effort `low`; SDK und zod werden erst beim ersten Aufruf geladen
+- 7a: Schlüssel, Verbindungstest, Kostenanzeige gesamt und pro Törn (`src/ai/haiku.ts`)
+- 7b: drei Vorschläge für Tagestext und Bildunterschriften aus Stichworten, verkleinerten Fotos (max. 768 px) und Routenzahlen, Ton locker/poetisch/knapp; Übersetzen in die zweite Filmsprache im Format „A / B“; Übernehmen und Rückgängig (`src/ai/dayTexts.ts`, `src/ui/aiPanel.ts`)
+- Gesendet werden nie Videos, GPX-Punkte, Unterschrift oder Lizenz
+
 ## Stand: Schritt 6 – Gesamtfilm
 - Tagesfilme werden auf dem Gerät gespeichert (IndexedDB) und Törns zugeordnet; pro Datum ein Film (neuer ersetzt alten)
 - Gesamtfilm: Törn-Titel mit Zeitraum, Gesamtroute aller Tage (Karte, Etappenpunkte, Seemeilen), Tagesfilme chronologisch

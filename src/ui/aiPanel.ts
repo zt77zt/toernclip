@@ -1,0 +1,264 @@
+import type { DayVariant } from '../ai/dayTexts';
+import { aiAvailable, AiError, formatCost, imagePart, loadAiSettings, saveAiSettings, TONES, type ImagePart, type Tone } from '../ai/haiku';
+import type { FilmLangs } from '../i18n';
+import type { DayInfo } from '../render/cards';
+import { avgKn, type RouteData } from '../route/gpx';
+
+/** Die eigentliche KI-Logik (mit zod und SDK) wird erst bei Bedarf geladen. */
+const texts = () => import('../ai/dayTexts');
+
+export interface AiMedia {
+  kind: 'photo' | 'clip';
+  file: File;
+  thumbUrl: string;
+  caption: string;
+  ready: boolean;
+}
+
+/** Was der KI-Helfer von der App braucht */
+export interface AiHost {
+  day(): DayInfo;
+  setDayText(text: string): void;
+  media(): AiMedia[];
+  setCaptions(captions: string[]): void;
+  route(): RouteData | null;
+  langs(): FilmLangs;
+  toernId(): string | null;
+  busy(): boolean;
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export class AiPanel {
+  private readonly card = $<HTMLElement>('ai-card');
+  private readonly keywords = $<HTMLTextAreaElement>('ai-keywords');
+  private readonly tone = $<HTMLSelectElement>('ai-tone');
+  private readonly suggestBtn = $<HTMLButtonElement>('ai-suggest');
+  private readonly translateBtn = $<HTMLButtonElement>('ai-translate');
+  private readonly status = $<HTMLElement>('ai-status');
+  private readonly variantsBox = $<HTMLElement>('ai-variants');
+  private readonly undoBtn = $<HTMLButtonElement>('ai-undo');
+  private readonly keyInput = $<HTMLInputElement>('ai-key');
+  private readonly testBtn = $<HTMLButtonElement>('ai-test');
+  private readonly clearBtn = $<HTMLButtonElement>('ai-key-clear');
+  private readonly settingsStatus = $<HTMLElement>('ai-settings-status');
+  private readonly costLine = $<HTMLElement>('ai-cost');
+  private working = false;
+  private undo: { dayText: string; captions: string[] } | null = null;
+
+  constructor(private readonly host: AiHost) {
+    for (const t of TONES) this.tone.add(new Option(t.label, t.id));
+    this.tone.value = loadAiSettings().tone;
+    this.tone.onchange = () => {
+      const s = loadAiSettings();
+      s.tone = this.tone.value as Tone;
+      saveAiSettings(s);
+    };
+    this.keywords.value = localStorage.getItem('toernclip.ai.keywords') ?? '';
+    this.keywords.oninput = () => localStorage.setItem('toernclip.ai.keywords', this.keywords.value);
+
+    this.keyInput.value = loadAiSettings().key;
+    this.keyInput.onchange = () => {
+      const s = loadAiSettings();
+      s.key = this.keyInput.value.trim();
+      saveAiSettings(s);
+      this.settingsStatus.textContent = s.key ? 'Gespeichert. Tippe auf „Verbindung testen“.' : '';
+      this.refresh();
+    };
+    this.clearBtn.onclick = () => {
+      const s = loadAiSettings();
+      s.key = '';
+      saveAiSettings(s);
+      this.keyInput.value = '';
+      this.settingsStatus.textContent = 'Schlüssel gelöscht. Der KI-Helfer ist aus.';
+      this.refresh();
+    };
+    this.testBtn.onclick = () => void this.test();
+    this.suggestBtn.onclick = () => void this.suggest();
+    this.translateBtn.onclick = () => void this.translate();
+    this.undoBtn.onclick = () => this.doUndo();
+    window.addEventListener('online', () => this.refresh());
+    window.addEventListener('offline', () => this.refresh());
+    this.refresh();
+  }
+
+  /** Neuer Tag: Stichworte und alte Vorschläge leeren. */
+  reset(): void {
+    this.keywords.value = '';
+    localStorage.removeItem('toernclip.ai.keywords');
+    this.variantsBox.replaceChildren();
+    this.undo = null;
+    this.undoBtn.hidden = true;
+    this.show('');
+  }
+
+  /** Sichtbarkeit und Knöpfe an den Zustand anpassen (Schlüssel, Netz, Filmsprache, Aufnahmen). */
+  refresh(): void {
+    const on = aiAvailable();
+    this.card.hidden = !on;
+    this.clearBtn.disabled = !on;
+    this.testBtn.disabled = !on || this.working;
+    const offline = !navigator.onLine;
+    const busy = this.working || this.host.busy();
+    this.suggestBtn.disabled = busy || offline;
+    this.translateBtn.hidden = !this.host.langs().second;
+    this.translateBtn.disabled = busy || offline;
+    if (offline && on && !this.working) this.show('Offline: Der KI-Helfer braucht Internet, alles andere geht weiter.');
+    const s = loadAiSettings();
+    const id = this.host.toernId();
+    this.costLine.textContent =
+      `Bisher verbraucht: ${formatCost(s.spentUsd)}` + (id && s.perToern[id] ? `, davon in diesem Törn ${formatCost(s.perToern[id])}` : '') + '.';
+  }
+
+  private show(text: string, error = false): void {
+    this.status.hidden = !text;
+    this.status.textContent = text;
+    this.status.classList.toggle('error', error);
+    this.status.classList.toggle('hint', !error);
+  }
+
+  private async run(label: string, f: () => Promise<string>): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    this.refresh();
+    this.show(label);
+    try {
+      this.show(await f());
+    } catch (err) {
+      console.error(err);
+      this.show(err instanceof AiError ? err.message : `Fehler: ${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      this.working = false;
+      this.refresh();
+    }
+  }
+
+  private async test(): Promise<void> {
+    this.settingsStatus.textContent = 'Teste …';
+    try {
+      const { ok, costUsd } = await (await texts()).testConnection();
+      this.settingsStatus.textContent = ok ? `✅ Verbindung klappt (Kosten ${formatCost(costUsd)}).` : 'Antwort erhalten, aber unerwartet.';
+    } catch (err) {
+      this.settingsStatus.textContent = `⚠️ ${err instanceof Error ? err.message : String(err)}`;
+    }
+    this.refresh();
+  }
+
+  private facts() {
+    const d = this.host.day();
+    const r = this.host.route();
+    return {
+      date: d.date,
+      start: d.start.trim(),
+      dest: d.dest.trim(),
+      bay: d.bay.trim(),
+      nm: r ? r.distanceNm : null,
+      hours: r?.durationSec ? r.durationSec / 3600 : null,
+      avgKn: r ? avgKn(r) : null,
+      maxKn: r?.maxKn ?? null,
+      nightHours: r?.nightSec ? r.nightSec / 3600 : null,
+    };
+  }
+
+  private async suggest(): Promise<void> {
+    await this.run('✨ Vorschläge werden geschrieben … (dauert meist 5 bis 15 Sekunden)', async () => {
+      const media = this.host.media();
+      const images: (ImagePart | null)[] = [];
+      for (const m of media) {
+        const src = m.kind === 'photo' ? m.file : m.thumbUrl;
+        images.push(m.ready && src ? await imagePart(src).catch(() => null) : null);
+      }
+      const { variants, costUsd } = await (await texts()).suggestDayTexts({
+        facts: this.facts(),
+        keywords: this.keywords.value,
+        media: media.map((m, n) => ({ kind: m.kind, caption: m.caption, image: images[n] })),
+        langs: this.host.langs(),
+        tone: this.tone.value as Tone,
+        toernId: this.host.toernId(),
+      });
+      this.renderVariants(variants);
+      return `Drei Vorschläge (Kosten ${formatCost(costUsd)}). Tippe auf „Übernehmen“, danach kannst du alles ändern.`;
+    });
+  }
+
+  private renderVariants(variants: DayVariant[]): void {
+    const media = this.host.media();
+    this.variantsBox.replaceChildren(
+      ...variants.map((v, i) => {
+        const box = document.createElement('div');
+        box.className = 'ai-variant';
+        const h = document.createElement('div');
+        h.className = 'ai-variant-head';
+        h.textContent = `Vorschlag ${i + 1}`;
+        const text = document.createElement('p');
+        text.className = 'ai-variant-text';
+        text.textContent = v.dayText;
+        box.append(h, text);
+        if (v.captions.some((c) => c)) {
+          const ol = document.createElement('ol');
+          ol.className = 'ai-variant-caps';
+          v.captions.forEach((c, n) => {
+            const li = document.createElement('li');
+            li.textContent = c || '–';
+            li.title = media[n]?.file.name ?? '';
+            ol.append(li);
+          });
+          box.append(ol);
+        }
+        const row = document.createElement('div');
+        row.className = 'lang-row';
+        const all = document.createElement('button');
+        all.className = 'btn btn-primary small';
+        all.textContent = '✔️ Übernehmen';
+        all.onclick = () => this.apply(v, true);
+        const only = document.createElement('button');
+        only.className = 'btn btn-secondary small';
+        only.textContent = 'Nur Tagestext';
+        only.onclick = () => this.apply(v, false);
+        row.append(all, only);
+        box.append(row);
+        return box;
+      }),
+    );
+  }
+
+  private remember(): void {
+    this.undo = { dayText: this.host.day().dayText, captions: this.host.media().map((m) => m.caption) };
+    this.undoBtn.hidden = false;
+  }
+
+  private apply(v: DayVariant, withCaptions: boolean): void {
+    this.remember();
+    this.host.setDayText(v.dayText);
+    if (withCaptions) {
+      const current = this.host.media().map((m) => m.caption);
+      this.host.setCaptions(current.map((c, n) => v.captions[n] || c));
+    }
+    this.show('Übernommen. Du kannst die Texte oben und bei den Aufnahmen frei ändern.');
+  }
+
+  private doUndo(): void {
+    if (!this.undo) return;
+    this.host.setDayText(this.undo.dayText);
+    const caps = this.undo.captions;
+    const media = this.host.media();
+    if (caps.length === media.length) this.host.setCaptions(caps);
+    this.undo = null;
+    this.undoBtn.hidden = true;
+    this.show('Rückgängig gemacht.');
+  }
+
+  private async translate(): Promise<void> {
+    await this.run('🌐 Texte werden übersetzt …', async () => {
+      const day = this.host.day();
+      const media = this.host.media();
+      const before = [day.dayText, ...media.map((m) => m.caption)];
+      const { texts: out, costUsd } = await (await texts()).translateTexts(before, this.host.langs(), this.host.toernId(), [400, ...media.map(() => 120)]);
+      if (out.every((t, n) => t === before[n])) return 'Nichts zu übersetzen: Die Texte sind leer oder schon zweisprachig.';
+      this.remember();
+      this.host.setDayText(out[0]);
+      this.host.setCaptions(out.slice(1));
+      return `Übersetzt (Kosten ${formatCost(costUsd)}). Bitte kurz gegenlesen.`;
+    });
+  }
+}
