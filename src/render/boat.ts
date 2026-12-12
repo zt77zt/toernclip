@@ -11,29 +11,6 @@ const LINE = '#0b1f33';
 const SAIL = '#fdfbf4';
 const ACCENT = '#ffb547';
 
-/** Heckwelle: zwei auslaufende Linien und etwas Schaum am Heck (in Boots-Einheiten, Heck bei x). */
-function wake(ctx: CanvasRenderingContext2D, x: number, halfW: number, u: number): void {
-  for (const side of [-1, 1]) {
-    const g = ctx.createLinearGradient(x, 0, x - 70, 0);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
-    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.strokeStyle = g;
-    ctx.lineWidth = 2.6 / u;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, side * halfW);
-    ctx.quadraticCurveTo(x - 30, side * (halfW + 6), x - 70, side * (halfW + 22));
-    ctx.stroke();
-  }
-  const f = ctx.createRadialGradient(x - 2, 0, 0, x - 2, 0, halfW * 1.1);
-  f.addColorStop(0, 'rgba(255, 255, 255, 0.3)');
-  f.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = f;
-  ctx.beginPath();
-  ctx.ellipse(x - 6, 0, halfW * 1.2, halfW * 0.9, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
 function hullGradient(ctx: CanvasRenderingContext2D, y0: number, y1: number): CanvasGradient {
   const g = ctx.createLinearGradient(0, y0, 0, y1);
   g.addColorStop(0, '#ffffff');
@@ -90,7 +67,6 @@ export function drawBoatTop(ctx: CanvasRenderingContext2D, x: number, y: number,
     hull.quadraticCurveTo(-48, 0, -44, 13.5);
     hull.bezierCurveTo(6, 17.5, 36, 14.5, 50, 0);
     hull.closePath();
-    wake(ctx, -46, 12, u);
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
     ctx.shadowBlur = 12;
@@ -171,7 +147,6 @@ export function drawBoatTop(ctx: CanvasRenderingContext2D, x: number, y: number,
       return p;
     };
     const hulls = [hullAt(-c), hullAt(c)];
-    wake(ctx, -47, c + 2, u);
     // Netz
     ctx.fillStyle = 'rgba(25, 45, 65, 0.55)';
     ctx.fillRect(14, -c, 26, 2 * c);
