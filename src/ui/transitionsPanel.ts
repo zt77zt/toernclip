@@ -135,9 +135,9 @@ export class TransitionsPanel {
 
         const sel = document.createElement('select');
         sel.disabled = this.disabled;
-        for (const cat of ['klassisch', 'maritim'] as const) {
+        for (const cat of ['klassisch', 'maritim', 'wow'] as const) {
           const group = document.createElement('optgroup');
-          group.label = cat === 'klassisch' ? 'Klassisch' : 'Maritim';
+          group.label = cat === 'klassisch' ? 'Klassisch' : cat === 'maritim' ? 'Maritim' : 'Wow-Effekte';
           for (const t of TRANSITIONS.filter((x) => x.category === cat)) {
             const o = document.createElement('option');
             o.value = t.id;

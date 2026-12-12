@@ -1,6 +1,7 @@
 import { fade, flash, pageTurn, polaroid, slideLeft, slideUp, tiles, zoom } from './classic';
 import { binoculars, compass, dive, lighthouse, porthole, sail, spray, wave } from './maritime';
 import type { TransitionDef } from './types';
+import { cube, drop, flag, sand, shatter, whirlpool } from './wow';
 
 export type { TransitionDef, TransitionFn } from './types';
 
@@ -25,6 +26,12 @@ export const TRANSITIONS: TransitionDef[] = [
   compass,
   spray,
   dive,
+  shatter,
+  cube,
+  whirlpool,
+  drop,
+  flag,
+  sand,
 ];
 
 const byId = new Map(TRANSITIONS.map((t) => [t.id, t]));
@@ -47,8 +54,8 @@ export interface StyleDef {
 export const STYLES: StyleDef[] = [
   { id: 'mix', name: 'Gemischt', pool: Object.fromEntries(TRANSITIONS.map((t) => [t.id, 1])), speed: 1 },
   { id: 'ruhig', name: 'Ruhig', pool: { fade: 3, zoom: 1, wave: 1, lighthouse: 1, dive: 1, 'page-turn': 1, polaroid: 1 }, speed: 1.2 },
-  { id: 'maritim', name: 'Maritim', pool: { wave: 2, sail: 2, porthole: 2, binoculars: 2, lighthouse: 2, compass: 2, spray: 2, dive: 2, fade: 1 }, speed: 1 },
-  { id: 'dynamisch', name: 'Dynamisch', pool: { 'slide-left': 2, 'slide-up': 2, zoom: 2, sail: 1, porthole: 1, compass: 1, spray: 1, flash: 2, tiles: 1 }, speed: 0.75 },
+  { id: 'maritim', name: 'Maritim', pool: { wave: 2, sail: 2, porthole: 2, binoculars: 2, lighthouse: 2, compass: 2, spray: 2, dive: 2, fade: 1, whirlpool: 1, drop: 2, flag: 1 }, speed: 1 },
+  { id: 'dynamisch', name: 'Dynamisch', pool: { 'slide-left': 2, 'slide-up': 2, zoom: 2, sail: 1, porthole: 1, compass: 1, spray: 1, flash: 2, tiles: 1, shatter: 1, cube: 2, sand: 1 }, speed: 0.75 },
 ];
 
 export function getStyle(id: string): StyleDef {

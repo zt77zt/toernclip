@@ -239,6 +239,12 @@ const TRANSITION_MOODS: Record<string, string> = {
   compass: 'Kompass: Navigation, Kurs, Karte, Routenkarte',
   spray: 'Gischt: sportliche Fahrt, Wellen, Krängung, Spritzwasser',
   dive: 'Eintauchen: Baden, Schnorcheln, Unterwasser, Sprung ins Meer',
+  shatter: 'Glas zerspringt: großer Wow-Moment, Überraschung, Höhepunkt des Tages (sparsam, höchstens einmal)',
+  cube: '3D-Würfel: Szenenwechsel, Ortswechsel, von Hafen zu See, modern',
+  whirlpool: 'Strudel: Wirbel, Strömung, Wasser von oben, Drohnenbild',
+  drop: 'Wassertropfen: ruhiges Wasser, Bucht, Spiegelung, Badestopp',
+  flag: 'Flagge im Wind: Wind, Segeln, Abfahrt, Gastlandflagge, Hafen',
+  sand: 'Sand und Gischt: Strand, Wind, Gischt, Abschied am Ende',
 };
 
 export interface FilmElement {
