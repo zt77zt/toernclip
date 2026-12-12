@@ -3,7 +3,8 @@ import type { Lang } from '../i18n';
 import { mergeRoutes, type RouteData } from '../route/gpx';
 import { putToern, type DayFilm, type Toern } from '../store/db';
 import type { SkipperSettings } from '../skipper';
-import { canShareFile, downloadFile, shareFile } from '../share';
+import { canShareFile, downloadFile } from '../share';
+import type { CrewMember } from '../render/crewCard';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -11,7 +12,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 export class CertPanel {
   private toern: Toern | null = null;
   private days: DayFilm[] = [];
-  private file: File | null = null;
+  private files: File[] = [];
+  private crew: CrewMember[] = [];
   private saveTimer = 0;
   private readonly yachtEls: Record<keyof Yacht, HTMLInputElement> = {
     name: $('y-name'),
@@ -29,6 +31,9 @@ export class CertPanel {
   private readonly status = $<HTMLParagraphElement>('c-status');
   private readonly result = $<HTMLDivElement>('c-result');
   private readonly shareBtn = $<HTMLButtonElement>('c-share');
+  private readonly pick = $<HTMLSelectElement>('c-pick');
+  private readonly pickBox = $('c-pick-box');
+  private readonly allBtn = $<HTMLButtonElement>('c-all');
 
   constructor(
     private readonly getSkipper: () => SkipperSettings,
@@ -36,17 +41,42 @@ export class CertPanel {
     private readonly isBusy: () => boolean,
   ) {
     for (const el of Object.values(this.yachtEls)) el.addEventListener('input', () => this.saveYachtSoon());
-    this.btn.addEventListener('click', () => void this.create());
+    this.btn.addEventListener('click', () => void this.create(false));
+    this.allBtn.addEventListener('click', () => void this.create(true));
+    this.pick.addEventListener('change', () => {
+      const m = this.crew[Number(this.pick.value)];
+      if (m) {
+        this.name.value = m.name;
+        this.fn.value = m.fn;
+      }
+      this.clearResult();
+    });
     this.shareBtn.addEventListener('click', async () => {
-      if (!this.file) return;
+      if (!this.files.length) return;
       try {
-        await shareFile(this.file);
+        await navigator.share({ files: this.files, title: this.files.length === 1 ? this.files[0].name : 'Meilennachweise' });
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         this.status.textContent = `Teilen fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
       }
     });
-    $('c-download').addEventListener('click', () => this.file && downloadFile(this.file));
+    $('c-download').addEventListener('click', () => {
+      // mehrere Dateien nacheinander, sonst blockiert Chrome manche Downloads
+      this.files.forEach((f, i) => setTimeout(() => downloadFile(f), i * 700));
+    });
     for (const el of [this.name, this.fn, this.lang, this.place]) el.addEventListener('input', () => this.clearResult());
+  }
+
+  /** Crew-Liste geändert (Auswahl „Aus der Crew“ und Knopf „Für die ganze Crew“). */
+  setCrew(crew: CrewMember[]): void {
+    this.crew = crew;
+    this.pick.replaceChildren(
+      Object.assign(document.createElement('option'), { value: '', textContent: '– Name selbst eingeben –' }),
+      ...crew.map((m, i) => Object.assign(document.createElement('option'), { value: String(i), textContent: m.name })),
+    );
+    this.pickBox.hidden = crew.length === 0;
+    this.allBtn.hidden = crew.length < 2;
+    this.allBtn.textContent = `📄 Für die ganze Crew erstellen (${crew.length})`;
   }
 
   /** Neuer Törn gewählt oder Tage geändert. */
@@ -99,14 +129,14 @@ export class CertPanel {
   }
 
   private clearResult(): void {
-    this.file = null;
+    this.files = [];
     this.result.hidden = true;
   }
 
-  private async create(): Promise<void> {
+  private async create(all: boolean): Promise<void> {
     if (!this.toern || this.isBusy()) return;
     const crewName = this.name.value.trim();
-    if (!crewName) {
+    if (!all && !crewName) {
       this.status.textContent = 'Bitte den Namen eintragen, für den der Nachweis ist.';
       this.name.focus();
       return;
@@ -125,34 +155,18 @@ export class CertPanel {
       const routes = days.map((d) => d.route).filter((r): r is RouteData => !!r && r.points.length >= 2);
       const merged = routes.length ? mergeRoutes(routes) : null;
       const fn = (CREW_FUNCTIONS as string[]).includes(this.fn.value) ? (this.fn.value as CrewFunction) : 'crew';
-      this.file = await makeCertificate({
-        lang: this.lang.value as Lang,
-        crewName,
-        fn,
-        toernName: this.toern.name,
-        days: days.map((d) => ({
-          date: d.date,
-          from: d.start.trim(),
-          to: d.dest.trim(),
-          nm: d.route ? d.route.distanceNm : null,
-          underwaySec: d.route?.durationSec ?? null,
-          nightSec: d.route?.nightSec ?? null,
-          route: d.route,
-        })),
-        yacht: this.toern.yacht ?? EMPTY_YACHT,
-        skipper: this.getSkipper(),
-        place: this.place.value.trim() || this.place.placeholder.replace(/^z\. B\. .*/, ''),
-        issued: new Date(),
-        route: merged?.route ?? null,
-        dayEnds: merged?.dayEnds ?? [],
-        boat: this.toern.boat ?? (localStorage.getItem('toernclip.boat') === 'cat' ? 'cat' : 'mono'),
-      });
+      const people = all ? this.crew : [{ name: crewName, fn }];
+      this.files = [];
+      for (const [i, person] of people.entries()) {
+        if (all) this.status.textContent = `PDF ${i + 1} von ${people.length} wird erstellt …`;
+        this.files.push(await this.makeOne(person.name, person.fn, days, merged));
+      }
       const sk = this.getSkipper();
       const missing = [!sk.signature && 'Unterschrift', !this.toern.yacht?.name.trim() && 'Yachtname'].filter(Boolean);
-      this.status.textContent =
-        `✅ ${this.file.name} (${Math.max(1, Math.round(this.file.size / 1024))} KB) ist fertig.` +
-        (missing.length ? ` Hinweis: ${missing.join(' und ')} fehlt noch (Einstellungen bzw. Yacht oben).` : '');
-      this.shareBtn.hidden = !canShareFile(this.file);
+      const what = this.files.length === 1 ? `${this.files[0].name} ist fertig.` : `${this.files.length} Meilennachweise sind fertig.`;
+      this.status.textContent = `✅ ${what}` + (missing.length ? ` Hinweis: ${missing.join(' und ')} ${missing.length > 1 ? 'fehlen' : 'fehlt'} noch (Einstellungen bzw. Yacht oben).` : '');
+      this.shareBtn.hidden = !this.files.every((f) => canShareFile(f)) || !(navigator.canShare?.({ files: this.files }) ?? false);
+      $('c-download').textContent = this.files.length > 1 ? `⬇️ Alle speichern (${this.files.length})` : '⬇️ Speichern';
       this.result.hidden = false;
     } catch (err) {
       console.error(err);
@@ -162,7 +176,34 @@ export class CertPanel {
     }
   }
 
+  private makeOne(crewName: string, fn: CrewFunction, days: DayFilm[], merged: { route: RouteData; dayEnds: number[] } | null): Promise<File> {
+    const toern = this.toern!;
+    return makeCertificate({
+        lang: this.lang.value as Lang,
+        crewName,
+        fn,
+        toernName: toern.name,
+        days: days.map((d) => ({
+          date: d.date,
+          from: d.start.trim(),
+          to: d.dest.trim(),
+          nm: d.route ? d.route.distanceNm : null,
+          underwaySec: d.route?.durationSec ?? null,
+          nightSec: d.route?.nightSec ?? null,
+          route: d.route,
+        })),
+        yacht: toern.yacht ?? EMPTY_YACHT,
+        skipper: this.getSkipper(),
+        place: this.place.value.trim() || this.place.placeholder.replace(/^z\. B\. .*/, ''),
+        issued: new Date(),
+        route: merged?.route ?? null,
+        dayEnds: merged?.dayEnds ?? [],
+        boat: toern.boat ?? (localStorage.getItem('toernclip.boat') === 'cat' ? 'cat' : 'mono'),
+      });
+  }
+
   setDisabled(b: boolean): void {
     this.btn.disabled = b || !this.toern || this.days.length === 0;
+    this.allBtn.disabled = this.btn.disabled;
   }
 }

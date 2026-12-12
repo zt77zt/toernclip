@@ -18,6 +18,7 @@ const LOCALE: Record<Lang, string> = { de: 'de-DE', pl: 'pl-PL', en: 'en-GB' };
 const STR = {
   de: {
     anchorage: 'Ankerplatz',
+    crew: 'Crew',
     routeOfDay: 'Route des Tages',
     underway: (d: string) => `${d} unterwegs`,
     ourVoyage: 'Unser Törn',
@@ -32,6 +33,7 @@ const STR = {
   },
   pl: {
     anchorage: 'Kotwicowisko',
+    crew: 'Załoga',
     routeOfDay: 'Trasa dnia',
     underway: (d: string) => `${d} w rejsie`,
     ourVoyage: 'Nasz rejs',
@@ -46,6 +48,7 @@ const STR = {
   },
   en: {
     anchorage: 'Anchorage',
+    crew: 'Crew',
     routeOfDay: 'Route of the day',
     underway: (d: string) => `${d} under way`,
     ourVoyage: 'Our voyage',

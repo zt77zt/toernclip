@@ -6,6 +6,7 @@ import { getTransition, type TransitionDef } from '../transitions';
 import { drawCaption } from './caption';
 import { drawEndCard, drawTitleCard, drawTitleText, endSeconds, TITLE_SEC, type DayInfo } from './cards';
 import { drawThanksCard, THANKS_SEC } from './thanksCard';
+import { crewSeconds, drawCrewCard, type CrewMember } from './crewCard';
 import type { SkipperSettings } from '../skipper';
 import { drawClipFrame } from './drawClip';
 import { drawPhoto } from './drawPhoto';
@@ -21,7 +22,8 @@ export type SceneItem =
   | { kind: 'titleText'; top: string[]; main: string }
   | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
   | { kind: 'end'; info: DayInfo; contact?: string }
-  | { kind: 'thanks'; skipper: SkipperSettings };
+  | { kind: 'thanks'; skipper: SkipperSettings }
+  | { kind: 'crew'; skipperName: string; crew: CrewMember[] };
 
 export interface SceneCut {
   /** Kennung aus der Übergangsbibliothek. */
@@ -43,6 +45,8 @@ export function timelineItem(it: SceneItem): TimelineItem {
       return { kind: 'still', duration: it.seconds ?? ROUTE_SEC };
     case 'thanks':
       return { kind: 'still', duration: THANKS_SEC };
+    case 'crew':
+      return { kind: 'still', duration: crewSeconds(it.crew.length + 1) };
     case 'end':
       return { kind: 'still', duration: endSeconds(it.info) };
   }
@@ -139,6 +143,9 @@ export class Scene {
         break;
       case 'thanks':
         drawThanksCard(ctx, it.skipper, a.local, this.ft);
+        break;
+      case 'crew':
+        drawCrewCard(ctx, it.skipperName, it.crew, a.local, this.ft);
         break;
       case 'end':
         drawEndCard(ctx, it.info, a.local, it.contact, this.ft);

@@ -126,6 +126,13 @@
           </div>
           <p class="hint">Wird an die Filmlänge angepasst: gekürzt oder wiederholt, mit Ein- und Ausblenden. Ohne Musik bleibt der Film stumm.</p>
         </div>
+        <details class="sub-card" id="crew-box">
+          <summary>👥 Crew <span id="crew-count" class="hint"></span></summary>
+          <p class="hint">Einmal pro Törn eintragen. Die Namen erscheinen im Abspann des Gesamtfilms, und die Meilennachweise lassen sich für alle auf einmal erstellen. Du als Skipper stehst automatisch dabei.</p>
+          <ol id="crew-list" class="crew-list"></ol>
+          <button id="crew-add" class="btn btn-secondary" type="button">➕ Crewmitglied</button>
+        </details>
+        <label class="check"><input type="checkbox" id="crew-toggle" /> Abspann mit Crew-Namen</label>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
         <button id="toern-render-btn" class="btn btn-primary">🎬 Gesamtfilm erstellen</button>
         <div class="field">Sicherung
@@ -147,6 +154,9 @@
             <label class="field">Heimathafen<input id="y-port" type="text" maxlength="60" /></label>
           </div>
           <h3 class="sub-head">Für wen?</h3>
+          <label class="field" id="c-pick-box">Aus der Crew
+            <select id="c-pick"></select>
+          </label>
           <label class="field">Name<input id="c-name" type="text" maxlength="60" placeholder="Vor- und Nachname" autocomplete="off" /></label>
           <div class="lang-row">
             <label class="field">Funktion
@@ -161,6 +171,7 @@
             <div id="c-days" class="cert-days"></div>
           </div>
           <button id="c-btn" class="btn btn-primary">📄 Meilennachweis erstellen</button>
+          <button id="c-all" class="btn btn-secondary" hidden>📄 Für die ganze Crew erstellen</button>
           <p id="c-status" class="hint"></p>
           <div id="c-result" class="lang-row" hidden>
             <button id="c-share" class="btn btn-secondary">📤 Teilen</button>

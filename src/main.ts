@@ -18,6 +18,7 @@ import { requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
+import { CrewPanel } from './ui/crewPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
 import { putToern } from './store/db';
@@ -590,6 +591,8 @@ async function renderToern(): Promise<void> {
       setProgress(0, `Tagesfilm ${i + 1} von ${days.length} wird geöffnet …`);
       sceneItems.push({ kind: 'clip', clip: await ClipReader.open(days[i].video) });
     }
+    const crew = crewPanel.members();
+    if (crewToggle.checked && crew.length) sceneItems.push({ kind: 'crew', skipperName: skipper.name, crew });
     if (toernPanel.thanksOn) sceneItems.push({ kind: 'thanks', skipper });
     const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: 0.8 }));
     const scene = new Scene(sceneItems, cuts, ft);
@@ -707,9 +710,15 @@ const certPanel = new CertPanel(
   (b) => setBusy(b),
   () => busy,
 );
+const crewPanel = new CrewPanel((crew) => certPanel.setCrew(crew));
+const crewToggle = $<HTMLInputElement>('crew-toggle');
+crewToggle.checked = localStorage.getItem('toernclip.crewCredits') !== '0';
+crewToggle.addEventListener('change', () => localStorage.setItem('toernclip.crewCredits', crewToggle.checked ? '1' : '0'));
 toernPanel.onCurrent = (t) => {
   showLangs();
+  crewPanel.set(t);
   certPanel.set(t, toernPanel.days(), currentLangs().primary);
+  certPanel.setCrew(crewPanel.members());
 };
 showLangs();
 
@@ -766,6 +775,7 @@ function setBusy(b: boolean): void {
   routePanel.setDisabled(b);
   toernPanel.setDisabled(b);
   certPanel.setDisabled(b);
+  crewToggle.disabled = b;
 }
 
 function setProgress(fraction: number, text: string): void {
