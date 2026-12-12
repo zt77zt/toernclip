@@ -1,4 +1,5 @@
 import type { DayVariant } from '../ai/dayTexts';
+import { weatherForAi } from '../weather';
 import { aiAvailable, AiError, formatCost, imagePart, loadAiSettings, saveAiSettings, TONES, type ImagePart, type Tone } from '../ai/haiku';
 import type { FilmLangs } from '../i18n';
 import type { DayInfo } from '../render/cards';
@@ -237,6 +238,7 @@ export class AiPanel {
       avgKn: r ? avgKn(r) : null,
       maxKn: r?.maxKn ?? null,
       nightHours: r?.nightSec ? r.nightSec / 3600 : null,
+      weather: weatherForAi(d.weather),
     };
   }
 

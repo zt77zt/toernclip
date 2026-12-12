@@ -2,6 +2,7 @@ import type { RouteData } from '../route/gpx';
 import type { FilmLangs } from '../i18n';
 import type { Yacht } from '../certificate/certificate';
 import type { BoatKind } from '../render/boat';
+import type { Weather } from '../weather';
 import type { MapStyle } from '../render/routeCard';
 import type { CrewMember } from '../render/crewCard';
 
@@ -23,6 +24,8 @@ export interface DayFilm {
   dayText?: string;
   captions?: string[];
   keywords?: string;
+  /** Wind und Wetter des Tages */
+  weather?: Weather;
 }
 
 export interface Toern {

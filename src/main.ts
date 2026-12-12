@@ -23,6 +23,7 @@ import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
 import { CrewPanel } from './ui/crewPanel';
+import { hasWeather, type Weather } from './weather';
 import { GalleyPanel } from './ui/galleyPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
@@ -65,6 +66,23 @@ const dayFields = {
   bay: $<HTMLInputElement>('day-bay'),
   dayText: $<HTMLTextAreaElement>('day-text'),
 };
+const weatherFields = {
+  bft: $<HTMLSelectElement>('day-bft'),
+  dir: $<HTMLSelectElement>('day-dir'),
+  sky: $<HTMLSelectElement>('day-sky'),
+};
+function readWeather(): Weather {
+  return {
+    bft: weatherFields.bft.value === '' ? null : Number(weatherFields.bft.value),
+    dir: weatherFields.dir.value,
+    sky: weatherFields.sky.value,
+  };
+}
+function setWeather(w: Weather | undefined): void {
+  weatherFields.bft.value = w?.bft === null || w?.bft === undefined ? '' : String(w.bft);
+  weatherFields.dir.value = w?.dir ?? '';
+  weatherFields.sky.value = w?.sky ?? '';
+}
 const fileInput = $<HTMLInputElement>('file-input');
 const list = $<HTMLOListElement>('photo-list');
 const countHint = $<HTMLParagraphElement>('count-hint');
@@ -248,6 +266,7 @@ function readDay(): DayInfo {
     dest: dayFields.dest.value,
     bay: dayFields.bay.value,
     dayText: dayFields.dayText.value,
+    weather: readWeather(),
   };
 }
 
@@ -263,9 +282,10 @@ function readDay(): DayInfo {
   dayFields.dest.value = saved.dest ?? '';
   dayFields.bay.value = saved.bay ?? '';
   dayFields.dayText.value = saved.dayText ?? '';
+  setWeather(saved.weather);
 })();
 
-for (const el of Object.values(dayFields)) {
+for (const el of [...Object.values(dayFields), ...Object.values(weatherFields)]) {
   el.addEventListener('input', () => {
     localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
     updateSummary();
@@ -553,6 +573,7 @@ function startNewDay(): void {
   dayFields.dest.value = '';
   dayFields.bay.value = '';
   dayFields.dayText.value = '';
+  setWeather(undefined);
   localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
   routePanel.clear();
   aiPanel?.reset();
@@ -591,6 +612,7 @@ saveBtn.addEventListener('click', async () => {
       dayText: rk.day.dayText.trim(),
       captions: items.map((it) => it.caption.trim()),
       keywords: (localStorage.getItem('toernclip.ai.keywords') ?? '').trim(),
+      weather: hasWeather(rk.day.weather) ? rk.day.weather : undefined,
     });
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
     resultSaved = true;

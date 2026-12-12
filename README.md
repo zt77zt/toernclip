@@ -3,6 +3,10 @@
 PWA für Android/Chrome: macht aus den Aufnahmen eines Segeltags ein 30-Sekunden-Video
 im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten bleiben auf dem Gerät.
 
+## Ausbau nach Schritt 7
+
+- Wind und Wetter pro Tag (Karte 1, von Hand, offline): Beaufort, Richtung, Himmel. Erscheint unter dem Tempo auf der Routenkarte („☀️ 4 Bft NO“, PL „4°B“, EN „F4“), im Törnlogbuch und in den KI-Texten. Wird mit dem Tagesfilm gespeichert. Code: `src/weather.ts`
+
 ## Schritt 7 – KI-Helfer (optional, im Aufbau)
 
 - Nur mit eigenem Anthropic-API-Schlüssel (Einstellungen „KI-Helfer“, bleibt im localStorage) und Netz; ohne Schlüssel ist alles wie bisher

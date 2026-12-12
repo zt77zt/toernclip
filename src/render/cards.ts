@@ -2,6 +2,7 @@ import { VIDEO } from '../config';
 import { font, fitText } from './text';
 import { smooth } from './timeline';
 import { FilmText } from '../i18n';
+import type { Weather } from '../weather';
 
 export interface DayInfo {
   /** ISO-Datum JJJJ-MM-TT oder leer. */
@@ -10,6 +11,8 @@ export interface DayInfo {
   dest: string;
   bay: string;
   dayText: string;
+  /** Wind und Wetter (optional) */
+  weather?: Weather;
 }
 
 const ACCENT = '#ffb547';

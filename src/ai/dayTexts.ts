@@ -15,6 +15,8 @@ export interface DayFacts {
   avgKn?: number | null;
   maxKn?: number | null;
   nightHours?: number | null;
+  /** Wind und Wetter in Worten, z. B. „Wind 4 Bft aus NW, sonnig“ */
+  weather?: string;
 }
 
 function factsText(f: DayFacts): string {
@@ -26,6 +28,7 @@ function factsText(f: DayFacts): string {
   if (f.avgKn != null) out.push(`Durchschnitt: ${f.avgKn.toFixed(1)} kn`);
   if (f.maxKn != null) out.push(`Höchsttempo: ${f.maxKn.toFixed(1)} kn`);
   if (f.nightHours) out.push(`Davon nachts: ${f.nightHours.toFixed(1)} Stunden`);
+  if (f.weather) out.push(`Wind und Wetter: ${f.weather}`);
   return out.join('\n');
 }
 

@@ -1,4 +1,5 @@
 import { VIDEO } from '../config';
+import { weatherLine } from '../weather';
 import { avgKn, formatDurationHm, type RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
 import { drawBoatSide, drawBoatTop, type BoatKind, type BoatView } from './boat';
@@ -659,6 +660,12 @@ export function drawRouteCard(
       ctx.font = font(600, 44);
       ctx.fillStyle = ACCENT;
       ctx.fillText(speeds, W / 2, y + 116 + sub.length * 56 + 12);
+    }
+    const wx = weatherLine(info.weather, ft.langs.primary);
+    if (wx) {
+      ctx.font = font(600, 42);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(wx, W / 2, y + 116 + sub.length * 56 + 12 + (speeds ? 60 : 0));
     }
     ctx.restore();
   }

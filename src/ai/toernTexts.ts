@@ -2,6 +2,7 @@
  * KI-Texte zum ganzen Törn (Schritt 7d/7f): WhatsApp-Nachricht, Törnbericht, Titel, Social-Media-Text.
  * Die Zahlen kommen immer aus den gespeicherten Tagen; die KI formuliert nur.
  */
+import { weatherForAi } from '../weather';
 import { z } from 'zod';
 import { functionName } from '../certificate/certificate';
 import type { Lang } from '../i18n';
@@ -55,6 +56,8 @@ export function contextText(c: ToernContext, lang: Lang): string {
       if (r.maxKn) parts.push(`max. ${fmt(r.maxKn)} kn`);
       if (r.nightSec) parts.push(`${fmt(r.nightSec / 3600)} h nachts`);
     }
+    const wx = weatherForAi(d.weather);
+    if (wx) parts.push(wx);
     if (d.keywords) parts.push(`Stichworte: ${d.keywords}`);
     if (d.dayText) parts.push(`Tagestext: ${d.dayText}`);
     const caps = (d.captions ?? []).filter(Boolean);

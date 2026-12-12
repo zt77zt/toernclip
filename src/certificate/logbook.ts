@@ -2,6 +2,7 @@
  * Törnlogbuch als PDF (Schritt 7e): Deckblatt mit Gesamtroute und Etappen, danach eine Seite pro Tag
  * mit Karte, Zahlen und Logbucheintrag. Die Einträge formuliert auf Wunsch der KI-Helfer, sonst steht dort der Tagestext.
  */
+import { weatherLine } from '../weather';
 import { VIDEO } from '../config';
 import { FilmText, type Lang } from '../i18n';
 import type { BoatKind } from '../render/boat';
@@ -29,19 +30,19 @@ export interface LogbookData {
 const T = {
   de: {
     title: 'Törnlogbuch', yacht: 'Yacht', skipper: 'Skipper', crew: 'Crew', legs: 'Etappen', day: 'Tag',
-    date: 'Datum', leg: 'Etappe', nm: 'sm', dist: 'Strecke', under: 'Unterwegs', avg: 'Ø Tempo', max: 'Höchsttempo', night: 'Nachts',
+    date: 'Datum', leg: 'Etappe', nm: 'sm', dist: 'Strecke', under: 'Unterwegs', avg: 'Ø Tempo', max: 'Höchsttempo', night: 'Nachts', weather: 'Wind und Wetter',
     total: 'Gesamt', days: 'Tage', entry: 'Logbucheintrag', moments: 'Momente', bay: 'Ankerplatz', page: 'Seite', none: 'Kein Eintrag.',
     foot: 'Erstellt mit Törnclip. Zahlen aus den GPX-Aufzeichnungen.',
   },
   pl: {
     title: 'Dziennik rejsu', yacht: 'Jacht', skipper: 'Skipper', crew: 'Załoga', legs: 'Etapy', day: 'Dzień',
-    date: 'Data', leg: 'Etap', nm: 'Mm', dist: 'Dystans', under: 'W rejsie', avg: 'Śr. prędkość', max: 'Maks. prędkość', night: 'W nocy',
+    date: 'Data', leg: 'Etap', nm: 'Mm', dist: 'Dystans', under: 'W rejsie', avg: 'Śr. prędkość', max: 'Maks. prędkość', night: 'W nocy', weather: 'Wiatr i pogoda',
     total: 'Razem', days: 'Dni', entry: 'Wpis do dziennika', moments: 'Chwile', bay: 'Kotwicowisko', page: 'Strona', none: 'Brak wpisu.',
     foot: 'Utworzono w Törnclip. Dane z zapisów GPX.',
   },
   en: {
     title: 'Logbook', yacht: 'Yacht', skipper: 'Skipper', crew: 'Crew', legs: 'Legs', day: 'Day',
-    date: 'Date', leg: 'Leg', nm: 'nm', dist: 'Distance', under: 'Under way', avg: 'Avg speed', max: 'Top speed', night: 'At night',
+    date: 'Date', leg: 'Leg', nm: 'nm', dist: 'Distance', under: 'Under way', avg: 'Avg speed', max: 'Top speed', night: 'At night', weather: 'Wind and weather',
     total: 'Total', days: 'Days', entry: 'Log entry', moments: 'Moments', bay: 'Anchorage', page: 'Page', none: 'No entry.',
     foot: 'Made with Törnclip. Figures from GPX tracks.',
   },
@@ -278,6 +279,13 @@ export async function makeLogbook(d: LogbookData): Promise<File> {
       ctx.font = f(500, 34);
       ctx.fillStyle = GREY;
       ctx.fillText(`${t.bay}: ${x.bay}`, M, y, PW - 2 * M);
+      y += 56;
+    }
+    const wx = weatherLine(x.weather, d.lang);
+    if (wx) {
+      ctx.font = f(500, 34);
+      ctx.fillStyle = GREY;
+      ctx.fillText(`${t.weather}: ${wx}`, M, y, PW - 2 * M);
       y += 56;
     }
     y += 10;
