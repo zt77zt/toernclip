@@ -6,6 +6,7 @@ import { safeName } from '../store/backup';
 import { canShareFile, downloadFile, shareFile } from '../share';
 import type { CrewFunction, Yacht } from '../certificate/certificate';
 import type { BoatKind } from '../render/boat';
+import type { MapStyle } from '../render/routeCard';
 
 export interface AiToernHost {
   toern(): Toern | null;
@@ -15,7 +16,7 @@ export interface AiToernHost {
   thanksLine(lang: Lang): string;
   defaultLang(): Lang;
   /** Daten für das Logbuch-PDF, die nicht an die KI gehen (volle Namen) */
-  logbookExtras(): { skipperFull: string; crew: { name: string; fn: CrewFunction }[]; yacht: Yacht | null; boat: BoatKind | null };
+  logbookExtras(): { skipperFull: string; crew: { name: string; fn: CrewFunction }[]; yacht: Yacht | null; boat: BoatKind | null; mapStyle: MapStyle };
   rename(name: string): Promise<void>;
   busy(): boolean;
 }
@@ -198,6 +199,7 @@ export class AiToernPanel {
       crew: x.crew,
       entries,
       boat: x.boat,
+      mapStyle: x.mapStyle,
       fileBase: `${base}-${safeName(c.toern.name.replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/ß/g, 'ss'))}`,
     });
     this.pdfRow.hidden = false;

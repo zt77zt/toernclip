@@ -5,6 +5,7 @@ import { putToern, type DayFilm, type Toern } from '../store/db';
 import type { SkipperSettings } from '../skipper';
 import { canShareFile, downloadFile } from '../share';
 import type { CrewMember } from '../render/crewCard';
+import { mapStyleOf } from '../render/routeCard';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -199,6 +200,7 @@ export class CertPanel {
         route: merged?.route ?? null,
         dayEnds: merged?.dayEnds ?? [],
         boat: toern.boat ?? (localStorage.getItem('toernclip.boat') === 'cat' ? 'cat' : 'mono'),
+        mapStyle: mapStyleOf(toern),
       });
   }
 

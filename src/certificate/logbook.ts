@@ -6,7 +6,7 @@ import { VIDEO } from '../config';
 import { FilmText, type Lang } from '../i18n';
 import type { BoatKind } from '../render/boat';
 import type { DayInfo } from '../render/cards';
-import { drawRouteCard, prepareRouteMap } from '../render/routeCard';
+import { drawRouteCard, prepareRouteMap, type MapStyle } from '../render/routeCard';
 import { avgKn, mergeRoutes, type RouteData } from '../route/gpx';
 import type { DayFilm } from '../store/db';
 import { functionName, type CrewFunction, type Yacht } from './certificate';
@@ -22,6 +22,7 @@ export interface LogbookData {
   /** Logbucheintrag pro Datum */
   entries: Record<string, string>;
   boat: BoatKind | null;
+  mapStyle?: MapStyle;
   fileBase: string;
 }
 
@@ -89,8 +90,8 @@ function page(): [HTMLCanvasElement, CanvasRenderingContext2D] {
 }
 
 /** Kartenausschnitt wie im Film, ohne Überschrift und Zahlen. */
-async function mapCrop(route: RouteData, from: string, to: string, dayEnds: number[] | undefined, boat: BoatKind | null, lang: Lang, w: number, h: number) {
-  await prepareRouteMap(route).catch(() => false);
+async function mapCrop(route: RouteData, from: string, to: string, dayEnds: number[] | undefined, boat: BoatKind | null, lang: Lang, w: number, h: number, mapStyle: MapStyle = 'seekarte') {
+  await prepareRouteMap(route, mapStyle).catch(() => false);
   const c = Object.assign(document.createElement('canvas'), { width: VIDEO.width, height: VIDEO.height });
   const info: DayInfo = { date: '', start: '', dest: '', bay: '', dayText: '' };
   drawRouteCard(
@@ -98,7 +99,7 @@ async function mapCrop(route: RouteData, from: string, to: string, dayEnds: numb
     route,
     info,
     99,
-    { headline: '', startLabel: from, endLabel: to, statsSub: [], dayEnds, drawSec: 1, boat: boat ? { kind: boat, view: 'top' } : null },
+    { headline: '', startLabel: from, endLabel: to, statsSub: [], dayEnds, drawSec: 1, boat: boat ? { kind: boat, view: 'top' } : null, mapStyle },
     new FilmText({ primary: lang, second: null }),
   );
   // Bereich der Karte im Film (ohne Kopf und Zahlen), auf das Zielformat beschnitten
@@ -221,7 +222,7 @@ export async function makeLogbook(d: LogbookData): Promise<File> {
     const mapH = Math.round((mapW * 1180) / 1000);
     if (routes.length) {
       const merged = mergeRoutes(routes);
-      const map = await mapCrop(merged.route, days[0].start, days[days.length - 1].dest, merged.dayEnds, d.boat, d.lang, mapW, mapH);
+      const map = await mapCrop(merged.route, days[0].start, days[days.length - 1].dest, merged.dayEnds, d.boat, d.lang, mapW, mapH, d.mapStyle);
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(M, y, mapW, mapH, 20);
@@ -297,7 +298,7 @@ export async function makeLogbook(d: LogbookData): Promise<File> {
     const colX = M + mapW + 44;
     const colW = PW - M - colX;
     if (r && r.points.length >= 2) {
-      const map = await mapCrop(r, x.start, x.dest, undefined, d.boat, d.lang, mapW, mapH);
+      const map = await mapCrop(r, x.start, x.dest, undefined, d.boat, d.lang, mapW, mapH, d.mapStyle);
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(M, y, mapW, mapH, 20);

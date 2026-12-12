@@ -5,6 +5,8 @@ interface Place {
   name: string;
   lat: number;
   lon: number;
+  /** Größenklasse: log2(Einwohner / 1000), 0 bis 15 */
+  size: number;
 }
 
 let cache: Promise<Place[]> | null = null;
@@ -18,9 +20,9 @@ function loadPlaces(): Promise<Place[]> {
     .then((text) => {
       const out: Place[] = [];
       for (const line of text.split('\n')) {
-        const [name, la, lo] = line.split('\t');
+        const [name, la, lo, sz] = line.split('\t');
         if (!name || !la || !lo) continue;
-        out.push({ name, lat: Number(la) / 1e4, lon: Number(lo) / 1e4 });
+        out.push({ name, lat: Number(la) / 1e4, lon: Number(lo) / 1e4, size: Number(sz) || 0 });
       }
       return out;
     })
@@ -48,4 +50,12 @@ export async function nearestPlace(lat: number, lon: number, maxKm = 15): Promis
     }
   }
   return best && bestD <= maxKm * 1000 ? best.name : null;
+}
+
+/** Orte im Kartenausschnitt, größte zuerst (für Beschriftungen auf der Karte). */
+export async function placesInBox(minLon: number, minLat: number, maxLon: number, maxLat: number): Promise<Place[]> {
+  const places = await loadPlaces();
+  return places
+    .filter((p) => p.lon >= minLon && p.lon <= maxLon && p.lat >= minLat && p.lat <= maxLat)
+    .sort((a, b) => b.size - a.size);
 }

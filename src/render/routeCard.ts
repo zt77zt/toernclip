@@ -3,6 +3,7 @@ import { avgKn, formatDurationHm, type RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
 import { drawBoatSide, drawBoatTop, type BoatKind, type BoatView } from './boat';
 import { landTiles } from '../route/land';
+import { placesInBox } from '../route/places';
 import type { DayInfo } from './cards';
 import { drawCardBackground, routeLabel } from './cards';
 import { font } from './text';
@@ -26,8 +27,61 @@ interface Prepared {
   unproject: (x: number, y: number) => { lon: number; lat: number };
 }
 
-/** Vorberechneter Kartenhintergrund je Route (Land und Wasser). */
-const maps = new WeakMap<RouteData, HTMLCanvasElement>();
+/** Kartenstil: dunkler Nachtstil oder heller Seekartenstil */
+export type MapStyle = 'nacht' | 'seekarte';
+
+interface StyleDef {
+  seaTop: string;
+  seaBottom: string;
+  /** Flachwasser an der Küste */
+  shallow: string;
+  land: string;
+  landLight: string;
+  beach: string;
+  coast: string;
+  grid: string;
+  gridText: string;
+  placeText: string;
+  placeDot: string;
+  placeHalo: string;
+  route: string;
+  routeGlow: string;
+  ghost: string;
+  shade: string;
+  rose: string;
+}
+
+const STYLES: Record<MapStyle, StyleDef> = {
+  nacht: {
+    seaTop: '#0f3150', seaBottom: '#071a2b', shallow: 'rgba(64, 150, 190, 0.55)',
+    land: '#2b4a3b', landLight: '#3d6150', beach: 'rgba(214, 200, 160, 0.55)', coast: 'rgba(235, 240, 225, 0.75)',
+    grid: 'rgba(169, 189, 208, 0.13)', gridText: 'rgba(169, 189, 208, 0.6)',
+    placeText: '#d9e6ef', placeDot: '#d9e6ef', placeHalo: 'rgba(6, 18, 31, 0.85)',
+    route: ACCENT, routeGlow: 'rgba(255, 181, 71, 0.55)', ghost: '#ffffff', shade: '6, 18, 31', rose: '#a9bdd0',
+  },
+  seekarte: {
+    seaTop: '#bcdcee', seaBottom: '#a6cde4', shallow: 'rgba(232, 246, 252, 0.95)',
+    land: '#efe2bf', landLight: '#f7efd8', beach: 'rgba(190, 165, 110, 0.6)', coast: 'rgba(92, 78, 50, 0.85)',
+    grid: 'rgba(30, 70, 110, 0.22)', gridText: 'rgba(20, 50, 85, 0.75)',
+    placeText: '#2d3b48', placeDot: '#2d3b48', placeHalo: 'rgba(247, 239, 216, 0.9)',
+    route: '#d9480f', routeGlow: 'rgba(217, 72, 15, 0.35)', ghost: '#1c3d5a', shade: '11, 37, 69', rose: '#dbe7f1',
+  },
+};
+
+const MAP_STYLE_KEY = 'toernclip.mapStyle';
+
+/** Kartenstil eines Törns, sonst der zuletzt gewählte (Standard: Seekarte). */
+export function mapStyleOf(t?: { mapStyle?: MapStyle } | null): MapStyle {
+  const s = t?.mapStyle ?? localStorage.getItem(MAP_STYLE_KEY);
+  return s === 'nacht' ? 'nacht' : 'seekarte';
+}
+
+export function rememberMapStyle(s: MapStyle): void {
+  localStorage.setItem(MAP_STYLE_KEY, s);
+}
+
+/** Vorberechneter Kartenhintergrund je Route und Stil (Land und Wasser). */
+const maps = new WeakMap<RouteData, Map<MapStyle, HTMLCanvasElement>>();
 
 const cache = new WeakMap<RouteData, Prepared>();
 
@@ -109,54 +163,45 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.restore();
 }
 
-const SEA_TOP = '#0d2a45';
-const SEA_BOTTOM = '#071827';
-const LAND = '#2c4a3e';
-const COAST = 'rgba(220, 230, 210, 0.55)';
-
 /**
  * Lädt die Landflächen im sichtbaren Bereich und zeichnet den Kartenhintergrund einmal vor.
  * Ohne Kartendaten (z. B. außerhalb Europas) bleibt der schlichte Hintergrund.
  */
-export async function prepareRouteMap(route: RouteData): Promise<boolean> {
-  if (maps.has(route)) return true;
+export async function prepareRouteMap(route: RouteData, style: MapStyle = 'nacht'): Promise<boolean> {
+  if (maps.get(route)?.has(style)) return true;
   const W = VIDEO.width;
   const H = VIDEO.height;
+  const st = STYLES[style];
   const p = prepare(route);
   const a = p.unproject(0, 0);
   const b = p.unproject(W, H);
-  const tiles = await landTiles(Math.min(a.lon, b.lon), Math.min(a.lat, b.lat), Math.max(a.lon, b.lon), Math.max(a.lat, b.lat));
+  const minLon = Math.min(a.lon, b.lon), maxLon = Math.max(a.lon, b.lon);
+  const minLat = Math.min(a.lat, b.lat), maxLat = Math.max(a.lat, b.lat);
+  const tiles = await landTiles(minLon, minLat, maxLon, maxLat);
   if (tiles.length === 0) return false;
 
   const c = Object.assign(document.createElement('canvas'), { width: W, height: H });
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, SEA_TOP);
-  g.addColorStop(1, SEA_BOTTOM);
+  g.addColorStop(0, st.seaTop);
+  g.addColorStop(1, st.seaBottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // Land je Kachel füllen (evenodd: Seen bleiben Wasser); dünner Rand in Landfarbe gegen Haarfugen
+  // Landflächen aller Kacheln als ein Pfad (evenodd: Seen bleiben Wasser)
+  const land = new Path2D();
   for (const t of tiles) {
-    const path = new Path2D();
     for (const r of t.rings) {
       for (let i = 0; i < r.length; i += 2) {
         const q = p.project(r[i], r[i + 1]);
-        if (i === 0) path.moveTo(q.x, q.y);
-        else path.lineTo(q.x, q.y);
+        if (i === 0) land.moveTo(q.x, q.y);
+        else land.lineTo(q.x, q.y);
       }
-      path.closePath();
+      land.closePath();
     }
-    ctx.fillStyle = LAND;
-    ctx.fill(path, 'evenodd');
-    ctx.strokeStyle = LAND;
-    ctx.lineWidth = 1.5;
-    ctx.stroke(path);
   }
+
   // Küstenlinie: alle Kanten außer denen auf Kachelrändern
-  ctx.strokeStyle = COAST;
-  ctx.lineWidth = 2.5;
-  ctx.lineJoin = 'round';
   const coast = new Path2D();
   for (const t of tiles) {
     const onEdge = (x: number, y: number) => x === t.lon0 || x === t.lon0 + 1 || y === t.lat0 || y === t.lat0 + 1;
@@ -174,22 +219,223 @@ export async function prepareRouteMap(route: RouteData): Promise<boolean> {
       }
     }
   }
+
+  // Flachwasser: weicher heller Saum entlang der Küste
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = st.shallow;
+  ctx.filter = 'blur(22px)';
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 90;
+  ctx.stroke(coast);
+  ctx.filter = 'blur(7px)';
+  ctx.globalAlpha = 0.6;
+  ctx.lineWidth = 26;
+  ctx.stroke(coast);
+  ctx.restore();
+
+  // Land mit leichtem Licht von oben links
+  ctx.save();
+  ctx.clip(land, 'evenodd');
+  const lg = ctx.createLinearGradient(0, 0, W, H);
+  lg.addColorStop(0, st.landLight);
+  lg.addColorStop(1, st.land);
+  ctx.fillStyle = lg;
+  ctx.fillRect(0, 0, W, H);
+  // Küstennahe Aufhellung im Land (Strand)
+  ctx.strokeStyle = st.beach;
+  ctx.filter = 'blur(4px)';
+  ctx.lineWidth = 14;
+  ctx.stroke(coast);
+  ctx.filter = 'none';
+  ctx.restore();
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0)';
+  ctx.strokeStyle = st.land;
+  ctx.lineWidth = 1.5;
+  ctx.restore();
+
+  // feine Küstenlinie
+  ctx.strokeStyle = st.coast;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
   ctx.stroke(coast);
 
+  // Gradnetz mit Beschriftung wie auf einer Seekarte
+  drawGraticule(ctx, p, minLon, minLat, maxLon, maxLat, st);
+
+  // Orte in der Nähe beschriften (größte zuerst, ohne Überlappung, nicht auf Start und Ziel)
+  try {
+    const places = await placesInBox(minLon, minLat, maxLon, maxLat);
+    const start = p.pts[0];
+    const end = p.pts[p.pts.length - 1];
+    const taken: { x: number; y: number; w: number }[] = [];
+    ctx.font = font(600, 30);
+    let n = 0;
+    for (const pl of places) {
+      if (n >= 7) break;
+      if (pl.size < 2) continue;
+      const q = p.project(pl.lon, pl.lat);
+      if (q.x < 60 || q.x > W - 60 || q.y < 360 || q.y > 1420) continue;
+      if (Math.hypot(q.x - start.x, q.y - start.y) < 170 || Math.hypot(q.x - end.x, q.y - end.y) < 170) continue;
+      const w = ctx.measureText(pl.name).width;
+      const right = q.x + 16 + w < W - 40;
+      const lx = right ? q.x + 14 : q.x - 14 - w;
+      if (taken.some((t) => Math.abs(t.y - q.y) < 52 && lx < t.x + t.w + 30 && lx + w + 30 > t.x)) continue;
+      // nicht direkt auf die Route schreiben
+      if (p.pts.some((r) => r.y > q.y - 30 && r.y < q.y + 30 && r.x > lx - 10 && r.x < lx + w + 10)) continue;
+      taken.push({ x: lx, y: q.y, w });
+      n++;
+      ctx.save();
+      ctx.fillStyle = st.placeDot;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = st.placeHalo;
+      ctx.lineWidth = 7;
+      ctx.strokeText(pl.name, lx, q.y);
+      ctx.fillStyle = st.placeText;
+      ctx.fillText(pl.name, lx, q.y);
+      ctx.restore();
+    }
+  } catch {
+    /* ohne Ortsliste keine Ortsnamen */
+  }
+
   // oben und unten abdunkeln, damit Schrift lesbar bleibt
-  const top = ctx.createLinearGradient(0, 0, 0, 340);
-  top.addColorStop(0, 'rgba(6, 18, 31, 0.85)');
-  top.addColorStop(1, 'rgba(6, 18, 31, 0)');
+  // heller Stil: oben länger abdunkeln, damit der Titel lesbar bleibt
+  const topH = style === 'seekarte' ? 470 : 340;
+  const top = ctx.createLinearGradient(0, 0, 0, topH);
+  top.addColorStop(0, `rgba(${st.shade}, 0.92)`);
+  if (style === 'seekarte') top.addColorStop(0.62, `rgba(${st.shade}, 0.8)`);
+  top.addColorStop(1, `rgba(${st.shade}, 0)`);
   ctx.fillStyle = top;
-  ctx.fillRect(0, 0, W, 340);
+  ctx.fillRect(0, 0, W, topH);
   const bot = ctx.createLinearGradient(0, H - 520, 0, H);
-  bot.addColorStop(0, 'rgba(6, 18, 31, 0)');
-  bot.addColorStop(1, 'rgba(6, 18, 31, 0.9)');
+  bot.addColorStop(0, `rgba(${st.shade}, 0)`);
+  bot.addColorStop(0.35, `rgba(${st.shade}, 0.75)`);
+  bot.addColorStop(1, `rgba(${st.shade}, 0.95)`);
   ctx.fillStyle = bot;
   ctx.fillRect(0, H - 520, W, 520);
 
-  maps.set(route, c);
+  let m = maps.get(route);
+  if (!m) maps.set(route, (m = new Map()));
+  m.set(style, c);
   return true;
+}
+
+/** Breiten- und Längenlinien in runden Abständen, beschriftet am linken und oberen Rand. */
+function drawGraticule(ctx: CanvasRenderingContext2D, p: Prepared, minLon: number, minLat: number, maxLon: number, maxLat: number, st: StyleDef): void {
+  const W = VIDEO.width;
+  const top = 330;
+  const bottom = 1440;
+  const span = Math.max(maxLat - minLat, 1e-6) * ((bottom - top) / VIDEO.height);
+  const steps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300];
+  const stepMin = steps.find((m) => (span * 60) / m <= 7) ?? 600;
+  const step = stepMin / 60;
+  const fmt = (v: number, pos: string, neg: string) => {
+    const a = Math.abs(v);
+    let d = Math.floor(a + 1e-9);
+    let mi = Math.round((a - d) * 60);
+    if (mi === 60) {
+      d++;
+      mi = 0;
+    }
+    return `${d}°${String(mi).padStart(2, '0')}′${v >= 0 ? pos : neg}`;
+  };
+  ctx.save();
+  ctx.strokeStyle = st.grid;
+  ctx.lineWidth = 2;
+  ctx.fillStyle = st.gridText;
+  ctx.font = font(500, 22);
+  ctx.textBaseline = 'bottom';
+  for (let lat = Math.ceil(minLat / step) * step; lat <= maxLat; lat += step) {
+    const y = p.project(minLon, lat).y;
+    if (y < top || y > bottom) continue;
+    ctx.beginPath();
+    ctx.moveTo(40, y);
+    ctx.lineTo(W - 40, y);
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillText(fmt(lat, 'N', 'S'), 46, y - 4);
+  }
+  for (let lon = Math.ceil(minLon / step) * step; lon <= maxLon; lon += step) {
+    const x = p.project(lon, minLat).x;
+    if (x < 60 || x > W - 60) continue;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+    // Beschriftung unten an der Linie, nicht über dem Maßstab
+    if (x > 400 && x < W - 120) {
+      ctx.textAlign = 'center';
+      ctx.fillText(fmt(lon, 'E', 'W'), x, bottom - 14);
+    }
+  }
+  ctx.restore();
+}
+
+/** Maßstab in Seemeilen links unten über den Zahlen. */
+function drawScale(ctx: CanvasRenderingContext2D, p: Prepared, ft: FilmText, color: string): void {
+  const a = p.unproject(VIDEO.width / 2, 900);
+  const q1 = p.project(a.lon, a.lat);
+  const q2 = p.project(a.lon, a.lat + 1 / 60);
+  const pxPerNm = Math.abs(q2.y - q1.y);
+  if (!(pxPerNm > 0)) return;
+  const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100];
+  const nm = nice.find((n) => n * pxPerNm >= 140) ?? 100;
+  const len = nm * pxPerNm;
+  if (len > 420) return;
+  const x = 70;
+  const y = 1452;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x, y, len, 12);
+  ctx.fillRect(x, y, len / 2, 12);
+  ctx.font = font(600, 26);
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillText(ft.nm(nm).replace(/[,.]0 /, ' '), x, y - 6);
+  ctx.restore();
+}
+
+/** Kleine Kompassrose rechts oben. */
+function drawRose(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.globalAlpha *= 0.9;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let k = 0; k < 8; k++) {
+    const long = k % 2 === 0;
+    const len = long ? r : r * 0.55;
+    const ang = (k * Math.PI) / 4;
+    ctx.save();
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.moveTo(0, -len);
+    ctx.lineTo(r * 0.12, 0);
+    ctx.lineTo(0, r * 0.12);
+    ctx.lineTo(-r * 0.12, 0);
+    ctx.closePath();
+    ctx.globalAlpha = k === 0 ? 1 : long ? 0.75 : 0.5;
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.font = font(800, Math.round(r * 0.5));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('N', 0, -r - 4);
+  ctx.restore();
 }
 
 /** Abweichungen für die Gesamtroute eines Törns. */
@@ -205,6 +451,8 @@ export interface RouteCardOptions {
   drawSec?: number;
   /** Boot statt Punkt an der Spitze der Linie */
   boat?: { kind: BoatKind; view: BoatView } | null;
+  /** Kartenstil (vorher mit prepareRouteMap(route, style) vorbereiten) */
+  mapStyle?: MapStyle;
 }
 
 export function drawRouteCard(
@@ -218,7 +466,9 @@ export function drawRouteCard(
   const drawSec = opts.drawSec ?? DRAW_SEC;
   const W = VIDEO.width;
   const H = VIDEO.height;
-  const map = maps.get(route);
+  const styleId: MapStyle = opts.mapStyle ?? 'nacht';
+  const map = maps.get(route)?.get(styleId) ?? null;
+  const st = STYLES[map ? styleId : 'nacht'];
   if (map) {
     ctx.drawImage(map, 0, 0, W, H);
   } else {
@@ -226,7 +476,8 @@ export function drawRouteCard(
   }
   const base = ctx.globalAlpha;
 
-  // feines Gitter wie auf einer Seekarte
+  // feines Gitter wie auf einer Seekarte (mit Karte kommt das Gradnetz aus dem Hintergrund)
+  if (!map) {
   ctx.save();
   ctx.strokeStyle = 'rgba(169, 189, 208, 0.07)';
   ctx.lineWidth = 2;
@@ -243,6 +494,7 @@ export function drawRouteCard(
     ctx.stroke();
   }
   ctx.restore();
+  }
 
   // Kopfzeile
   ctx.save();
@@ -253,6 +505,10 @@ export function drawRouteCard(
   ctx.fillStyle = ACCENT;
   const head = opts.headline ?? (routeLabel(info) || ft.line('routeOfDay'));
   ctx.fillText(head, W / 2, 170, W - 160);
+  if (map) {
+    drawRose(ctx, W - 110, 330, 46, st.rose);
+    ctx.restore();
+  } else {
   // Nordpfeil
   ctx.translate(W - 110, 300);
   ctx.fillStyle = MUTED;
@@ -266,6 +522,7 @@ export function drawRouteCard(
   ctx.font = font(700, 30);
   ctx.fillText('N', 0, 22);
   ctx.restore();
+  }
 
   const p = prepare(route);
   const f = easeInOut(Math.min(1, Math.max(0, (local - DRAW_START) / drawSec)));
@@ -275,7 +532,7 @@ export function drawRouteCard(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.globalAlpha = base * 0.18;
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = st.ghost;
   ctx.lineWidth = 5;
   ctx.beginPath();
   p.pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
@@ -289,9 +546,9 @@ export function drawRouteCard(
     ctx.globalAlpha = base;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = ACCENT;
+    ctx.strokeStyle = st.route;
     ctx.lineWidth = 11;
-    ctx.shadowColor = 'rgba(255, 181, 71, 0.55)';
+    ctx.shadowColor = st.routeGlow;
     ctx.shadowBlur = 24;
     ctx.beginPath();
     ctx.moveTo(p.pts[0].x, p.pts[0].y);
@@ -362,7 +619,7 @@ export function drawRouteCard(
   if (arrive > 0) {
     ctx.save();
     ctx.globalAlpha = base * arrive;
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = st.route;
     ctx.beginPath();
     ctx.arc(end.x, end.y, 14 + 8 * arrive, 0, Math.PI * 2);
     ctx.fill();
@@ -370,6 +627,13 @@ export function drawRouteCard(
     ctx.lineWidth = 6;
     ctx.stroke();
     label(ctx, opts.endLabel ?? info.dest.trim(), end.x, end.y, ACCENT);
+    ctx.restore();
+  }
+
+  if (map) {
+    ctx.save();
+    ctx.globalAlpha = base * smooth((local - 0.2) / 0.5);
+    drawScale(ctx, p, ft, styleId === 'seekarte' ? '#1c3d5a' : MUTED);
     ctx.restore();
   }
 

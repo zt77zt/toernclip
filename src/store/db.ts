@@ -2,6 +2,7 @@ import type { RouteData } from '../route/gpx';
 import type { FilmLangs } from '../i18n';
 import type { Yacht } from '../certificate/certificate';
 import type { BoatKind } from '../render/boat';
+import type { MapStyle } from '../render/routeCard';
 import type { CrewMember } from '../render/crewCard';
 
 /** Gespeicherter Tagesfilm. Das Video liegt als Blob in IndexedDB (auf dem Gerät, nicht im Arbeitsspeicher). */
@@ -34,6 +35,8 @@ export interface Toern {
   yacht?: Yacht;
   /** Boot auf der Routenkarte */
   boat?: BoatKind;
+  /** Kartenstil der Routenkarte */
+  mapStyle?: MapStyle;
   /** Crew (ohne Skipper) für Abspann und Meilennachweise */
   crew?: CrewMember[];
 }

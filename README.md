@@ -29,6 +29,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Sprache im Film (pro Törn, in IndexedDB beim Törn): Deutsch, Polski, English, optional zweite Sprache kleiner darunter. Eigene Texte zweisprachig mit „/“ trennen. Feste Texte in `src/i18n.ts`, Dankeseite mit `?lang=pl|en`
 - Meilennachweis (PDF, DE/PL/EN) im Törn: Yachtdaten pro Törn, Name, Funktion, Tage an Bord. Seemeilen, Fahrzeit und Nachtstunden (Sonnenstand) aus GPX, Kartenausschnitt, hinterlegte Unterschrift und Lizenz aus den Einstellungen. Eigener kleiner PDF-Schreiber (`src/certificate/pdf.ts`, JPEG-Seiten), bis 14 Tage auf einer Seite
 - Boot auf der Routenkarte (`src/render/boat.ts`): Segelboot oder Katamaran von oben, dreht mit dem Kurs, mit Heckwelle; Auswahl pro Törn in Karte 4
+- Kartenstil pro Törn (Karte 4): „Seekarte“ (hell, Standard) oder „Nacht“ (dunkel); beide mit Flachwasser-Saum an der Küste, Ortsnamen, Gradnetz mit Breiten/Längen, Maßstab in sm und Kompassrose; gilt für Tagesfilm, Gesamtroute, Meilennachweis und Törnlogbuch
 - Crew-Liste pro Törn (`src/ui/crewPanel.ts`): Crew-Vorstellung im Gesamtfilm direkt nach dem Titel (schaltbar, nur Vornamen, bei gleichem Vornamen mit Nachnamen-Kürzel), Meilennachweise für die ganze Crew mit einem Tipp
 
 ## Schritt 5 – GPX-Route

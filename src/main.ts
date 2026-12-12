@@ -13,7 +13,7 @@ import { buildTimeline, totalSeconds, type TimelineItem } from './render/timelin
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
 import { RoutePanel } from './ui/routePanel';
-import { prepareRouteMap, ROUTE_SEC } from './render/routeCard';
+import { mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapStyle } from './render/routeCard';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
@@ -439,8 +439,9 @@ async function render(): Promise<void> {
     const route = routePanel.getRoute();
     if (route) {
       setProgress(0, 'Karte wird vorbereitet …');
-      await prepareRouteMap(route).catch((err) => console.warn('Karte nicht verfügbar:', err));
-      sceneItems.push({ kind: 'route', route, info: day, opts: { boat: { kind: currentBoat(), view: 'top' } } });
+      const mapStyle = currentMapStyle();
+      await prepareRouteMap(route, mapStyle).catch((err) => console.warn('Karte nicht verfügbar:', err));
+      sceneItems.push({ kind: 'route', route, info: day, opts: { boat: { kind: currentBoat(), view: 'top' }, mapStyle } });
     }
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
@@ -610,7 +611,8 @@ async function renderToern(): Promise<void> {
     if (routes.length) {
       const merged = mergeRoutes(routes);
       setProgress(0, 'Karte wird vorbereitet …');
-      await prepareRouteMap(merged.route).catch((err) => console.warn('Karte nicht verfügbar:', err));
+      const mapStyle = mapStyleOf(toern);
+      await prepareRouteMap(merged.route, mapStyle).catch((err) => console.warn('Karte nicht verfügbar:', err));
       const drawSec = Math.min(9, 3 + routes.length * 0.6);
       sceneItems.push({
         kind: 'route',
@@ -625,6 +627,7 @@ async function renderToern(): Promise<void> {
           dayEnds: merged.dayEnds,
           drawSec,
           boat: { kind: toern.boat ?? currentBoat(), view: 'top' },
+          mapStyle,
         },
       });
     }
@@ -704,6 +707,7 @@ function currentLangs(): FilmLangs {
 function showLangs(): void {
   const l = currentLangs();
   boatSelect.value = currentBoat();
+  mapStyleSelect.value = currentMapStyle();
   langPrimary.value = l.primary;
   langSecond.value = l.second ?? '';
   const t = toernPanel.currentToern();
@@ -725,6 +729,21 @@ boatSelect.addEventListener('change', async () => {
   const t = toernPanel.currentToern();
   if (t) {
     t.boat = b;
+    await putToern(t);
+  }
+});
+
+// ---- Kartenstil (pro Törn, Standard zuletzt gewählt, sonst Seekarte) ----
+const mapStyleSelect = $<HTMLSelectElement>('map-style');
+function currentMapStyle(): MapStyle {
+  return mapStyleOf(toernPanel.currentToern());
+}
+mapStyleSelect.addEventListener('change', async () => {
+  const s: MapStyle = mapStyleSelect.value === 'nacht' ? 'nacht' : 'seekarte';
+  rememberMapStyle(s);
+  const t = toernPanel.currentToern();
+  if (t) {
+    t.mapStyle = s;
     await putToern(t);
   }
 });
@@ -875,6 +894,7 @@ aiToernPanel = new AiToernPanel({
       crew: (t?.crew ?? []).filter((m) => m.name.trim()),
       yacht: t?.yacht ?? null,
       boat: t?.boat ?? currentBoat(),
+      mapStyle: currentMapStyle(),
     };
   },
   rename: async (name) => {

@@ -5,7 +5,7 @@
 import type { Lang } from '../i18n';
 import { FilmText } from '../i18n';
 import type { RouteData } from '../route/gpx';
-import { drawRouteCard, prepareRouteMap } from '../render/routeCard';
+import { drawRouteCard, prepareRouteMap, type MapStyle } from '../render/routeCard';
 import type { DayInfo } from '../render/cards';
 import { VIDEO } from '../config';
 import type { SkipperSettings } from '../skipper';
@@ -48,6 +48,7 @@ export interface CertData {
   route: RouteData | null;
   dayEnds: number[];
   boat?: BoatKind;
+  mapStyle?: MapStyle;
 }
 
 const T = {
@@ -172,7 +173,8 @@ function hm(sec: number | null): string {
 /** Kartenausschnitt der Gesamtroute (aus der Routenkarte des Films). */
 async function mapImage(data: CertData): Promise<HTMLCanvasElement | null> {
   if (!data.route || data.route.points.length < 2) return null;
-  await prepareRouteMap(data.route).catch(() => false);
+  const mapStyle = data.mapStyle ?? 'seekarte';
+  await prepareRouteMap(data.route, mapStyle).catch(() => false);
   const c = Object.assign(document.createElement('canvas'), { width: VIDEO.width, height: VIDEO.height });
   const ctx = c.getContext('2d')!;
   const info: DayInfo = { date: '', start: '', dest: '', bay: '', dayText: '' };
@@ -183,7 +185,7 @@ async function mapImage(data: CertData): Promise<HTMLCanvasElement | null> {
     data.route,
     info,
     99,
-    { headline: '', startLabel: first?.from ?? '', endLabel: last?.to ?? '', statsSub: [], dayEnds: data.dayEnds, drawSec: 1, boat: data.boat ? { kind: data.boat, view: 'top' } : null },
+    { headline: '', startLabel: first?.from ?? '', endLabel: last?.to ?? '', statsSub: [], dayEnds: data.dayEnds, drawSec: 1, boat: data.boat ? { kind: data.boat, view: 'top' } : null, mapStyle },
     new FilmText({ primary: data.lang, second: null }),
   );
   const crop = Object.assign(document.createElement('canvas'), { width: 1000, height: 1180 });
