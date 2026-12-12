@@ -56,12 +56,14 @@ export async function canvasesToPdf(pages: HTMLCanvasElement[], title: string, q
     const c = pages[i];
     const jpg = await toJpeg(c, quality);
     const po = pageObj(i);
+    // Querformat, wenn die Seite breiter als hoch ist
+    const [pw, ph] = c.width > c.height ? [A4_H, A4_W] : [A4_W, A4_H];
     obj(po, () =>
       push(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_W} ${A4_H}] /Resources << /XObject << /Im${i} ${po + 2} 0 R >> >> /Contents ${po + 1} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im${i} ${po + 2} 0 R >> >> /Contents ${po + 1} 0 R >>`,
       ),
     );
-    const content = `q ${A4_W} 0 0 ${A4_H} 0 0 cm /Im${i} Do Q`;
+    const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im${i} Do Q`;
     obj(po + 1, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
     obj(po + 2, () => {
       push(

@@ -23,6 +23,7 @@ import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
 import { CrewPanel } from './ui/crewPanel';
+import { GalleyPanel } from './ui/galleyPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
 import { putToern, renameToern } from './store/db';
@@ -787,7 +788,17 @@ const certPanel = new CertPanel(
   (b) => setBusy(b),
   () => busy,
 );
-const crewPanel = new CrewPanel((crew) => certPanel.setCrew(crew));
+const crewPanel = new CrewPanel((crew) => {
+  certPanel.setCrew(crew);
+  galleyPanel.refresh();
+});
+const galleyPanel = new GalleyPanel({
+  toern: () => toernPanel.currentToern(),
+  crew: () => crewPanel.members().map((m) => m.name),
+  skipperName: () => skipper.name.trim() || 'Skipper',
+  defaultLang: () => currentLangs().primary,
+  firstDate: () => toernPanel.days().map((d) => d.date).sort()[0] ?? null,
+});
 const crewToggle = $<HTMLInputElement>('crew-toggle');
 crewToggle.checked = localStorage.getItem('toernclip.crewCredits') !== '0';
 crewToggle.addEventListener('change', () => localStorage.setItem('toernclip.crewCredits', crewToggle.checked ? '1' : '0'));
@@ -796,6 +807,7 @@ toernPanel.onCurrent = (t) => {
   crewPanel.set(t);
   certPanel.set(t, toernPanel.days(), currentLangs().primary);
   certPanel.setCrew(crewPanel.members());
+  galleyPanel.refresh();
   aiPanel?.refresh();
   aiToernPanel?.refresh();
 };

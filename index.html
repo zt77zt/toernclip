@@ -158,6 +158,28 @@
           <p class="hint">Einmal pro Törn eintragen. Die Namen erscheinen im Abspann des Gesamtfilms, und die Meilennachweise lassen sich für alle auf einmal erstellen. Du als Skipper stehst automatisch dabei.</p>
           <ol id="crew-list" class="crew-list"></ol>
           <button id="crew-add" class="btn btn-secondary" type="button">➕ Crewmitglied</button>
+          <h3 class="ait-head">🍳 Kombüsenplan zum Ausdrucken</h3>
+          <p class="hint">Vor dem Törn ausdrucken und an Bord aufhängen. Jeder kreuzt an, wann er Frühstück, Kochen oder Spülen übernimmt. Du als Skipper bist nicht eingeplant.</p>
+          <div class="lang-row">
+            <label class="field">Erster Tag<input id="gal-start" type="date" /></label>
+            <label class="field">Tage<input id="gal-days" type="number" min="1" max="21" inputmode="numeric" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="gal-breakfast" /> Frühstück einplanen</label>
+          <div class="lang-row gal-n">
+            <label class="field">Leute fürs Frühstück<input id="gal-bn" type="number" min="1" max="4" inputmode="numeric" /></label>
+            <label class="field">Leute zum Kochen<input id="gal-cook" type="number" min="1" max="4" inputmode="numeric" /></label>
+            <label class="field">Leute zum Spülen<input id="gal-wash" type="number" min="1" max="4" inputmode="numeric" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="gal-spare" /> Leere Spalte für Nachzügler</label>
+          <label class="field">Sprache
+            <select id="gal-lang" class="wide-select"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option></select>
+          </label>
+          <p id="gal-info" class="hint"></p>
+          <button id="gal-btn" class="btn btn-secondary" type="button">🖨️ Kombüsenplan als PDF</button>
+          <div id="gal-pdf" class="lang-row" hidden>
+            <button id="gal-share" class="btn btn-primary small" type="button">📤 Teilen</button>
+            <button id="gal-download" class="btn btn-secondary small" type="button">⬇️ Speichern</button>
+          </div>
         </details>
         <label class="check"><input type="checkbox" id="crew-toggle" /> Crew am Anfang zeigen (nach dem Titel)</label>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>

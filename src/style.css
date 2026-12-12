@@ -69,7 +69,7 @@ video { width: 100%; max-height: 70vh; background: #000; border-radius: 12px; di
 
 .field { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 600; margin-top: 12px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-input[type='text'], input[type='date'], textarea {
+input[type='text'], input[type='date'], input[type='number'], textarea {
   display: block; width: 100%; margin-top: 6px; min-height: 52px; padding: 12px 14px;
   border: 1px solid #2c5378; border-radius: 12px; background: #0e2740; color: var(--fg);
   font: inherit; font-size: 1rem;
@@ -153,3 +153,6 @@ details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min
 
 .ait-head { margin: 18px 0 4px; font-size: 1rem; color: var(--accent); }
 #ait-year { min-height: 48px; border-radius: 10px; border: 1px solid #2c5378; background: #12304d; color: inherit; padding: 0 10px; font-size: 1rem; }
+.gal-n { grid-template-columns: 1fr 1fr 1fr; align-items: end; }
+.gal-n .field { font-size: 0.85rem; flex: 1; }
+.gal-n input, #gal-days { width: 100%; }
