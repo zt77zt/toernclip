@@ -14,6 +14,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - GPX laden setzt Start und Ziel immer neu aus der Route
 - Sicherung: „Törn sichern“ legt den Törn als ZIP (toernclip.json + videos/*.mp4, unkomprimiert) in den Download-Ordner, „Sicherung laden“ holt ihn zurück (gleicher Törn wird ergänzt, gleiche Tage ersetzt)
 - Sprache im Film (pro Törn, in IndexedDB beim Törn): Deutsch, Polski, English, optional zweite Sprache kleiner darunter. Eigene Texte zweisprachig mit „/“ trennen. Feste Texte in `src/i18n.ts`, Dankeseite mit `?lang=pl|en`
+- Meilennachweis (PDF, DE/PL/EN) im Törn: Yachtdaten pro Törn, Name, Funktion, Tage an Bord. Seemeilen, Fahrzeit und Nachtstunden (Sonnenstand) aus GPX, Kartenausschnitt, hinterlegte Unterschrift und Lizenz aus den Einstellungen. Eigener kleiner PDF-Schreiber (`src/certificate/pdf.ts`, JPEG-Seiten), bis 14 Tage auf einer Seite
 
 ## Schritt 5 – GPX-Route
 - GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt

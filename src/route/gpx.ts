@@ -20,6 +20,43 @@ export interface RouteData {
   distanceNm: number;
   /** Dauer von erstem bis letztem Punkt in Sekunden, oder null ohne Zeiten. */
   durationSec: number | null;
+  /** Davon zwischen Sonnenuntergang und Sonnenaufgang (Sekunden). Fehlt bei älteren Tagen. */
+  nightSec?: number | null;
+}
+
+/** Sonnenhöhe in Grad (vereinfachte Formel, auf etwa 1° genau). */
+export function sunAltitude(ms: number, lat: number, lon: number): number {
+  const rad = Math.PI / 180;
+  const d = ms / 86400000 + 2440587.5 - 2451545.0;
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * d) * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) * 15;
+  const ha = (gmst + lon) * rad - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
+}
+
+/** Sekunden zwischen Sonnenuntergang und -aufgang (Sonne unter -0,833°), in Schritten von höchstens einer Minute. */
+function nightSeconds(points: GeoPoint[]): number | null {
+  const timed = points.filter((p) => p.t !== null);
+  if (timed.length < 2) return null;
+  let night = 0;
+  let last = timed[0];
+  for (let i = 1; i < timed.length; i++) {
+    const p = timed[i];
+    const dt = (p.t! - last.t!) / 1000;
+    if (dt < 60 && i < timed.length - 1) continue;
+    // Lücken über 30 min (Gerät aus, vor Anker) zählen nicht als Fahrt
+    if (dt <= 1800) {
+      const mid = last.t! + (p.t! - last.t!) / 2;
+      if (sunAltitude(mid, (last.lat + p.lat) / 2, (last.lon + p.lon) / 2) < -0.833) night += dt;
+    }
+    last = p;
+  }
+  return night;
 }
 
 function localDate(ms: number): string {
@@ -158,6 +195,7 @@ export function buildRoute(day: GpxDay): RouteData {
     points: shown.map((p) => [Math.round(p.lon * 1e6) / 1e6, Math.round(p.lat * 1e6) / 1e6]),
     distanceNm: dist / NM,
     durationSec: t0 !== null && t1 !== null ? Math.max(0, (t1 - t0) / 1000) : null,
+    nightSec: nightSeconds(day.points),
   };
 }
 

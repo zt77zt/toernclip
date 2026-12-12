@@ -157,7 +157,6 @@ export class ToernPanel {
     if (!this.toerns.some((t) => t.id === this.current)) this.current = this.toerns[0]?.id ?? null;
     if (this.current) localStorage.setItem(CURRENT_KEY, this.current);
     fillSelect(this.els.select, this.toerns, this.current);
-    this.onCurrent(this.currentToern());
     fillSelect(this.els.saveSelect, this.toerns, this.current);
     this.els.saveNewName.hidden = this.els.saveSelect.value !== NEW;
     this.els.newBox.hidden = this.els.select.value !== NEW;
@@ -165,6 +164,7 @@ export class ToernPanel {
     if (seq !== this.refreshSeq) return;
     this.dayList = dayList;
     this.renderDays();
+    this.onCurrent(this.currentToern());
     const s = await storageInfo();
     if (seq !== this.refreshSeq) return;
     const total = this.dayList.reduce((n, d) => n + d.durationSec, 0);

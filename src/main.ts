@@ -16,6 +16,8 @@ import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
 import { requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
+import { SignaturePad } from './ui/signaturePad';
+import { CertPanel } from './ui/certPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
 import { putToern } from './store/db';
@@ -85,6 +87,21 @@ for (const [k, el] of Object.entries(skFields) as [keyof typeof skFields, HTMLIn
     saveSkipper(skipper);
   });
 }
+for (const [k, id] of [
+  ['licence', 'sk-licence'],
+  ['licenceNo', 'sk-licence-no'],
+] as const) {
+  const el = $<HTMLInputElement>(id);
+  el.value = skipper[k];
+  el.addEventListener('input', () => {
+    skipper = { ...skipper, [k]: el.value };
+    saveSkipper(skipper);
+  });
+}
+new SignaturePad($<HTMLCanvasElement>('sig-pad'), $<HTMLButtonElement>('sig-clear'), $<HTMLInputElement>('sig-input'), skipper.signature, (url) => {
+  skipper = { ...skipper, signature: url };
+  saveSkipper(skipper);
+});
 skContact.checked = skipper.contactInDayFilms;
 skContact.addEventListener('change', () => {
   skipper = { ...skipper, contactInDayFilms: skContact.checked };
@@ -664,7 +681,15 @@ async function onLangChange(): Promise<void> {
 }
 langPrimary.addEventListener('change', () => void onLangChange());
 langSecond.addEventListener('change', () => void onLangChange());
-toernPanel.onCurrent = showLangs;
+const certPanel = new CertPanel(
+  () => skipper,
+  (b) => setBusy(b),
+  () => busy,
+);
+toernPanel.onCurrent = (t) => {
+  showLangs();
+  certPanel.set(t, toernPanel.days(), currentLangs().primary);
+};
 showLangs();
 
 // ---- Sicherung eines Törns ----
@@ -719,6 +744,7 @@ function setBusy(b: boolean): void {
   transitions.setDisabled(b);
   routePanel.setDisabled(b);
   toernPanel.setDisabled(b);
+  certPanel.setDisabled(b);
 }
 
 function setProgress(fraction: number, text: string): void {

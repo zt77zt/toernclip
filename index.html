@@ -131,17 +131,64 @@
           <input id="restore-input" type="file" accept=".zip,application/zip" hidden />
           <p id="backup-status" class="hint">Legt alle Tagesfilme dieses Törns als eine ZIP-Datei in den Download-Ordner. Am besten zusätzlich in Google Drive o. Ä. ablegen, dann gehen die Filme auch nicht verloren, wenn Chrome seine Daten löscht.</p>
         </div>
+        <details class="sub-card" id="cert-box">
+          <summary>📄 Meilennachweis (PDF)</summary>
+          <h3 class="sub-head">Yacht dieses Törns</h3>
+          <label class="field">Yachtname<input id="y-name" type="text" maxlength="60" /></label>
+          <div class="lang-row">
+            <label class="field">Typ<input id="y-type" type="text" maxlength="60" placeholder="z. B. Bavaria 46" /></label>
+            <label class="field">Länge<input id="y-length" type="text" maxlength="20" placeholder="z. B. 14,3 m" /></label>
+          </div>
+          <div class="lang-row">
+            <label class="field">Flagge<input id="y-flag" type="text" maxlength="40" placeholder="z. B. Italien" /></label>
+            <label class="field">Heimathafen<input id="y-port" type="text" maxlength="60" /></label>
+          </div>
+          <h3 class="sub-head">Für wen?</h3>
+          <label class="field">Name<input id="c-name" type="text" maxlength="60" placeholder="Vor- und Nachname" autocomplete="off" /></label>
+          <div class="lang-row">
+            <label class="field">Funktion
+              <select id="c-fn"><option value="crew">Crewmitglied</option><option value="coskipper">Co-Skipper</option><option value="watch">Wachführer</option><option value="navigator">Navigator</option></select>
+            </label>
+            <label class="field">Sprache
+              <select id="c-lang"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option></select>
+            </label>
+          </div>
+          <label class="field">Ort der Ausstellung<input id="c-place" type="text" maxlength="60" /></label>
+          <div class="field">Tage an Bord
+            <div id="c-days" class="cert-days"></div>
+          </div>
+          <button id="c-btn" class="btn btn-primary">📄 Meilennachweis erstellen</button>
+          <p id="c-status" class="hint"></p>
+          <div id="c-result" class="lang-row" hidden>
+            <button id="c-share" class="btn btn-secondary">📤 Teilen</button>
+            <button id="c-download" class="btn btn-secondary">⬇️ Speichern</button>
+          </div>
+        </details>
         <button id="toern-delete" class="btn btn-secondary" hidden>🗑️ Diesen Törn löschen</button>
       </section>
 
       <details class="card" id="skipper-card">
-        <summary>⚙️ Skipper und Abspann</summary>
+        <summary>⚙️ Skipper, Abspann und Meilennachweis</summary>
         <label class="field">Name<input id="sk-name" type="text" maxlength="40" /></label>
         <label class="field">E-Mail<input id="sk-email" type="text" maxlength="80" inputmode="email" /></label>
         <label class="field">Webseite<input id="sk-website" type="text" maxlength="80" inputmode="url" /></label>
         <label class="field">PayPal.me-Name<input id="sk-paypal" type="text" maxlength="40" /></label>
         <label class="field">Dankeseite (Ziel des QR-Codes)<input id="sk-thanks-url" type="text" maxlength="200" inputmode="url" /></label>
         <label class="check"><input type="checkbox" id="sk-contact" /> Kleinen Kontakthinweis auf dem Schlussbild der Tagesfilme zeigen</label>
+        <h3 class="sub-head">Für den Meilennachweis</h3>
+        <div class="lang-row">
+          <label class="field">Höchste Lizenz<input id="sk-licence" type="text" maxlength="40" /></label>
+          <label class="field">Lizenz-Nr. (optional)<input id="sk-licence-no" type="text" maxlength="40" /></label>
+        </div>
+        <div class="field">Unterschrift
+          <canvas id="sig-pad" class="sig-pad" width="900" height="300" aria-label="Hier mit dem Finger unterschreiben"></canvas>
+          <p class="hint">Mit dem Finger ins Feld unterschreiben oder ein Foto der Unterschrift (auf weißem Papier) laden. Bleibt nur auf diesem Handy.</p>
+          <div class="lang-row">
+            <button id="sig-clear" class="btn btn-secondary" type="button">✕ Löschen</button>
+            <label class="btn btn-secondary" for="sig-input">📷 Foto laden</label>
+          </div>
+          <input id="sig-input" type="file" accept="image/*" hidden />
+        </div>
       </details>
     </main>
 

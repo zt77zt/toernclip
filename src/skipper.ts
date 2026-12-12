@@ -11,6 +11,12 @@ export interface SkipperSettings {
   contactInDayFilms: boolean;
   /** Dankeschön-Abspann im Gesamtfilm. */
   thanksInToernFilm: boolean;
+  /** Höchste Lizenz für den Meilennachweis, z. B. "SHS". */
+  licence: string;
+  /** Nummer der Lizenz (optional). */
+  licenceNo: string;
+  /** Hinterlegte Unterschrift als PNG-Data-URL (nur auf dem Gerät). */
+  signature: string;
 }
 
 export const DEFAULT_SKIPPER: SkipperSettings = {
@@ -21,6 +27,9 @@ export const DEFAULT_SKIPPER: SkipperSettings = {
   thanksUrl: 'https://zt77zt.github.io/toernclip/danke/',
   contactInDayFilms: false,
   thanksInToernFilm: true,
+  licence: 'SHS',
+  licenceNo: '',
+  signature: '',
 };
 
 const KEY = 'toernclip.skipper';
