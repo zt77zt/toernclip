@@ -181,3 +181,25 @@ export async function socialPost(c: ToernContext, lang: Lang, tone: Tone): Promi
   const tags = data.hashtags.map((h) => '#' + h.replace(/^#+/, '').replace(/\s+/g, '')).filter((h) => h.length > 1);
   return { text: `${data.text.trim()}\n\n${tags.join(' ')}`, costUsd };
 }
+
+/** Ein ausformulierter Logbucheintrag pro Tag, nach Datum. */
+export async function logbookEntries(c: ToernContext, lang: Lang, tone: Tone): Promise<{ entries: Record<string, string>; costUsd: number }> {
+  const days = [...c.days].sort((a, b) => a.date.localeCompare(b.date));
+  const { data, costUsd } = await ask({
+    system: SYSTEM,
+    content: [
+      contextText(c, lang),
+      BI_NOTE,
+      `Schreibe für das Törnlogbuch zu jedem der ${days.length} Tage einen Eintrag auf ${LANG_FULL[lang]}, 3 bis 6 Sätze, ` +
+        `im Stil eines persönlichen Logbuchs: Etappe, Strecke, Segelbedingungen nur wenn in den Daten, Ankerplatz, Erlebnisse aus Stichworten und Texten. ` +
+        `date ist das Datum des Tages (JJJJ-MM-TT). Ton: ${toneText(tone)}, aber gut lesbar für später.`,
+    ],
+    schema: z.object({ entries: z.array(z.object({ date: z.string(), text: z.string() })) }),
+    maxTokens: 16000,
+    toernId: c.toern.id,
+  });
+  const valid = new Set(days.map((d) => d.date));
+  const entries: Record<string, string> = {};
+  for (const e of data.entries) if (valid.has(e.date) && e.text.trim()) entries[e.date] = e.text.trim();
+  return { entries, costUsd };
+}

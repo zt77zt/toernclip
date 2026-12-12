@@ -868,6 +868,15 @@ aiToernPanel = new AiToernPanel({
       ? new FilmText({ primary: lang, second: null }).t('shareThanks', thanksUrlFor(skipper.thanksUrl, lang))[0]
       : '',
   defaultLang: () => currentLangs().primary,
+  logbookExtras: () => {
+    const t = toernPanel.currentToern();
+    return {
+      skipperFull: skipper.fullName.trim() || skipper.name.trim() || 'Skipper',
+      crew: (t?.crew ?? []).filter((m) => m.name.trim()),
+      yacht: t?.yacht ?? null,
+      boat: t?.boat ?? currentBoat(),
+    };
+  },
   rename: async (name) => {
     const t = toernPanel.currentToern();
     if (!t) return;

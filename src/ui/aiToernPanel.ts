@@ -3,7 +3,9 @@ import type { BlogPost, ToernContext } from '../ai/toernTexts';
 import type { Lang } from '../i18n';
 import type { DayFilm, Toern } from '../store/db';
 import { safeName } from '../store/backup';
-import { downloadFile } from '../share';
+import { canShareFile, downloadFile, shareFile } from '../share';
+import type { CrewFunction, Yacht } from '../certificate/certificate';
+import type { BoatKind } from '../render/boat';
 
 export interface AiToernHost {
   toern(): Toern | null;
@@ -12,6 +14,8 @@ export interface AiToernHost {
   /** Dankeschön-Text mit Link in der gewünschten Sprache, oder leer, wenn der Abspann aus ist */
   thanksLine(lang: Lang): string;
   defaultLang(): Lang;
+  /** Daten für das Logbuch-PDF, die nicht an die KI gehen (volle Namen) */
+  logbookExtras(): { skipperFull: string; crew: { name: string; fn: CrewFunction }[]; yacht: Yacht | null; boat: BoatKind | null };
   rename(name: string): Promise<void>;
   busy(): boolean;
 }
@@ -23,7 +27,7 @@ const lib = () => import('../ai/toernTexts');
 export class AiToernPanel {
   private readonly box = $<HTMLDetailsElement>('ait-box');
   private readonly lang = $<HTMLSelectElement>('ait-lang');
-  private readonly btns = ['ait-whatsapp', 'ait-blog', 'ait-social', 'ait-titles'].map((id) => $<HTMLButtonElement>(id));
+  private readonly btns = ['ait-whatsapp', 'ait-blog', 'ait-social', 'ait-titles', 'ait-logbook'].map((id) => $<HTMLButtonElement>(id));
   private readonly status = $<HTMLElement>('ait-status');
   private readonly titleList = $<HTMLElement>('ait-title-list');
   private readonly out = $<HTMLTextAreaElement>('ait-out');
@@ -35,9 +39,14 @@ export class AiToernPanel {
   private html = '';
   private htmlName = '';
   private langTouched = false;
+  private readonly pdfRow = $<HTMLElement>('ait-pdf');
+  private pdf: File | null = null;
 
   constructor(private readonly host: AiToernHost) {
-    const [wa, blog, social, titles] = this.btns;
+    const [wa, blog, social, titles, logbook] = this.btns;
+    logbook.onclick = () => void this.run('📓 Logbucheinträge werden geschrieben … (dauert meist 20 bis 40 Sekunden)', () => this.logbook());
+    $<HTMLButtonElement>('ait-pdf-share').onclick = () => void this.sharePdf();
+    $<HTMLButtonElement>('ait-pdf-download').onclick = () => this.pdf && downloadFile(this.pdf);
     wa.onclick = () => void this.run('💬 Nachricht wird geschrieben …', () => this.whatsapp());
     blog.onclick = () => void this.run('📝 Törnbericht wird geschrieben … (dauert meist 20 bis 40 Sekunden)', () => this.blog());
     social.onclick = () => void this.run('📱 Text wird geschrieben …', () => this.social());
@@ -51,8 +60,19 @@ export class AiToernPanel {
     this.refresh();
   }
 
+  private lastToern: string | null = null;
+
   refresh(): void {
     const t = this.host.toern();
+    if ((t?.id ?? null) !== this.lastToern) {
+      this.lastToern = t?.id ?? null;
+      this.pdf = null;
+      this.pdfRow.hidden = true;
+      this.out.hidden = true;
+      this.actions.hidden = true;
+      this.htmlBtn.hidden = true;
+      this.titleList.replaceChildren();
+    }
     this.box.hidden = !aiAvailable() || !t;
     if (!this.langTouched) this.lang.value = this.host.defaultLang();
     const noDays = this.host.days().length === 0;
@@ -159,6 +179,43 @@ export class AiToernPanel {
       }),
     );
     return `Fünf Vorschläge (Kosten ${formatCost(costUsd)}). Der Törnname ist der Titel des Gesamtfilms.`;
+  }
+
+  private async logbook(): Promise<string> {
+    const m = await lib();
+    const c = this.ctx();
+    const { entries, costUsd } = await m.logbookEntries(c, this.l, this.tone);
+    this.show('📓 PDF wird gezeichnet …');
+    const { makeLogbook } = await import('../certificate/logbook');
+    const x = this.host.logbookExtras();
+    const base = { de: 'Toernlogbuch', pl: 'Dziennik-rejsu', en: 'Logbook' }[this.l];
+    this.pdf = await makeLogbook({
+      lang: this.l,
+      toernName: c.toern.name,
+      days: c.days,
+      yacht: x.yacht,
+      skipper: x.skipperFull,
+      crew: x.crew,
+      entries,
+      boat: x.boat,
+      fileBase: `${base}-${safeName(c.toern.name.replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/ß/g, 'ss'))}`,
+    });
+    this.pdfRow.hidden = false;
+    const missing = c.days.filter((d) => !entries[d.date]).length;
+    return (
+      `Logbuch fertig: ${c.days.length + 1} Seiten, ${Math.round(this.pdf.size / 1024)} KB (Kosten ${formatCost(costUsd)}).` +
+      (missing ? ` Bei ${missing} Tagen steht der eigene Tagestext.` : '')
+    );
+  }
+
+  private async sharePdf(): Promise<void> {
+    if (!this.pdf) return;
+    if (!canShareFile(this.pdf)) return downloadFile(this.pdf);
+    try {
+      await shareFile(this.pdf);
+    } catch {
+      downloadFile(this.pdf);
+    }
   }
 
   private async copy(): Promise<void> {
