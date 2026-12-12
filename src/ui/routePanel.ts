@@ -77,7 +77,7 @@ export class RoutePanel {
     else this.render();
   }
 
-  private async load(file: File): Promise<void> {
+  async load(file: File): Promise<void> {
     this.els.error.hidden = true;
     this.els.status.hidden = false;
     this.els.status.textContent = 'GPX wird gelesen …';

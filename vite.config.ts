@@ -28,6 +28,20 @@ export default defineConfig({
         orientation: 'portrait',
         background_color: '#0b1f33',
         theme_color: '#0b1f33',
+        // Fotos, Clips und GPX direkt aus der Galerie bzw. Navionics an Törnclip teilen
+        share_target: {
+          action: './share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            files: [
+              {
+                name: 'media',
+                accept: ['image/*', 'video/*', '.gpx', 'application/gpx+xml', 'application/xml', 'text/xml', 'application/octet-stream'],
+              },
+            ],
+          },
+        },
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -40,6 +54,8 @@ export default defineConfig({
         navigateFallbackDenylist: [/\/danke\//],
         // Ortsliste und Kartendaten sollen offline verfügbar sein
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // Teilen aus der Galerie: POST auf ./share-target (public/share-target.js)
+        importScripts: ['share-target.js'],
       },
     }),
   ],

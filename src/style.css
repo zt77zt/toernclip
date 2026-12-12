@@ -158,3 +158,4 @@ details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min
 .gal-n input, #gal-days { width: 100%; }
 .weather-row { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 10px; }
 .weather-row select { display: block; width: 100%; margin-top: 6px; min-height: 52px; border-radius: 12px; border: 1px solid #2c5378; background: #0e2740; color: var(--fg); font: inherit; font-size: 1rem; padding: 0 8px; }
+.share-note { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #12385a; color: var(--fg); font-size: 0.95rem; }

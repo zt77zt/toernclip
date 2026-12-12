@@ -16,6 +16,7 @@ import { TRANSITIONS } from './transitions';
 import { RoutePanel } from './ui/routePanel';
 import { DRAW_SEC, mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapPhoto, type MapStyle } from './render/routeCard';
 import { readPhotoMeta, type PhotoMeta } from './media/exif';
+import { clearInbox, dropFromInbox, isGpxFile, readInbox } from './share-inbox';
 import { MAP_PHOTOS_KEY, mapPhotosOn, placePhoto, routeExtraSec, type PhotoPlace } from './route/photoPlace';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
@@ -54,6 +55,8 @@ interface Item {
   landscape?: boolean;
   /** Nur Fotos: Aufnahmezeit und GPS aus EXIF (undefined = noch nicht gelesen) */
   meta?: PhotoMeta | null;
+  /** Aus der Galerie geteilt: Schlüssel im Eingangskorb (bleibt bis Entfernen oder „Neuer Tag“) */
+  shareKey?: string;
 }
 
 /** Wo das Foto auf der Tagesroute liegt (null: nicht zuordenbar oder ausgeschaltet) */
@@ -319,17 +322,18 @@ fileInput.addEventListener('change', () => {
   addFiles(files);
 });
 
-function addFiles(files: File[]): void {
+function addFiles(files: File[], shareKeys?: string[]): void {
   const room = MAX_ITEMS - items.length;
   if (files.length > room) showError(`Höchstens ${MAX_ITEMS} Fotos. ${files.length - room} wurden nicht übernommen.`);
   else hideError();
-  for (const file of files.slice(0, room)) {
+  for (const [k, file] of files.slice(0, room).entries()) {
+    const shareKey = shareKeys?.[k];
     if (isVideoFile(file)) {
-      const it: Item = { id: nextId++, file, kind: 'clip', thumbUrl: '', state: 'loading', caption: '' };
+      const it: Item = { id: nextId++, file, kind: 'clip', thumbUrl: '', state: 'loading', caption: '', shareKey };
       items.push(it);
       void loadClipInfo(it);
     } else {
-      const it: Item = { id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '' };
+      const it: Item = { id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '', shareKey };
       items.push(it);
       void readPhotoMeta(file).then((m) => {
         it.meta = m;
@@ -492,6 +496,8 @@ function move(i: number, d: number): void {
 
 function remove(i: number): void {
   if (items[i].kind === 'photo') URL.revokeObjectURL(items[i].thumbUrl);
+  const key = items[i].shareKey;
+  if (key) void dropFromInbox(key);
   items.splice(i, 1);
   renderList();
 }
@@ -619,6 +625,8 @@ function startNewDay(): void {
   if (unsaved && !window.confirm('Der Tagesfilm ist noch nicht im Törn gespeichert. Trotzdem neuen Tag beginnen?')) return;
   for (const it of items) if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
   items = [];
+  void clearInbox();
+  shareNote.hidden = true;
   dayFields.date.value = nextIso(dayFields.date.value);
   dayFields.start.value = '';
   dayFields.dest.value = '';
@@ -1044,3 +1052,53 @@ window.addEventListener('toernclip-ai', () => aiToernPanel?.refresh());
 transitions.setDate(dayFields.date.value);
 routePanel.dateChanged();
 renderList();
+
+// ---- Teilen aus der Galerie (Web Share Target) ----
+const shareNote = $('share-note');
+void takeSharedFiles();
+/**
+ * Holt geteilte Dateien aus dem Eingangskorb: Fotos/Clips in die Liste, GPX in die Route.
+ * Fotos und Clips bleiben im Korb, damit ein zweites Teilen (lädt die Seite neu) nichts verliert.
+ */
+async function takeSharedFiles(): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const fresh = params.has('share');
+  if (fresh) history.replaceState(null, '', location.pathname);
+  if (params.get('share') === 'error') {
+    showError('Das Teilen hat nicht geklappt. Bitte die Dateien über „Fotos / Clips hinzufügen“ wählen.');
+    return;
+  }
+  let inbox;
+  try {
+    inbox = await readInbox();
+  } catch (err) {
+    console.warn('Eingangskorb nicht lesbar:', err);
+    return;
+  }
+  if (!inbox.length) return;
+  let gpx = 0;
+  const media: File[] = [];
+  const keys: string[] = [];
+  for (const s of inbox) {
+    if (isGpxFile(s.file)) {
+      await routePanel.load(s.file);
+      await dropFromInbox(s.key);
+      gpx++;
+    } else if (!items.some((it) => it.shareKey === s.key)) {
+      media.push(s.file);
+      keys.push(s.key);
+    }
+  }
+  if (media.length) addFiles(media, keys);
+  // was nicht mehr in die Liste passte, nicht beim nächsten Start wieder anbieten
+  for (const k of keys) if (!items.some((it) => it.shareKey === k)) await dropFromInbox(k);
+  const taken = items.filter((it) => it.shareKey).length;
+  const parts: string[] = [];
+  if (taken) parts.push(`${taken} ${taken === 1 ? 'Aufnahme' : 'Aufnahmen'}`);
+  if (gpx) parts.push('die GPX-Route');
+  if (!parts.length) return;
+  shareNote.textContent = fresh
+    ? `📥 Aus dem Teilen übernommen: ${parts.join(' und ')}. Du kannst gleich noch mehr teilen, es wird ergänzt.`
+    : `📥 ${parts.join(' und ')} aus dem Teilen (bleiben bis „Neuer Tag“).`;
+  shareNote.hidden = false;
+}
