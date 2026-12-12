@@ -37,7 +37,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Eingaben zum Tag: Datum, Start, Ziel, Bucht/Ankerplatz, Tagestext (bleiben lokal gespeichert), Bildunterschrift pro Aufnahme
 - Titelbild mit Datum und „Start → Ziel“ (3,5 s), dezente Bildunterschriften, Schlussbild mit Ankerplatz und Tagestext (4–12 s je nach Textlänge)
 - Clips laufen in voller Länge (keine automatische Kürzung), Fotos je 3 s; Videolänge ergibt sich daraus
-- Querformat-Clips liegen auf unscharfem Hintergrund, Drehung aus den Metadaten wird beachtet
+- Querformat-Clips (z. B. Drohne in 16:9) wählbar pro Clip: füllend mit langsamem Schwenk (Standard), füllend mit Bildmitte oder ganzes Bild auf unscharfem Hintergrund. Die letzte Wahl gilt als Standard für neue Clips. Drehung aus den Metadaten wird beachtet
 - 1–10 Fotos/Clips wählen, Reihenfolge mit ▲ ▼ ändern
 - Fotos mit sanfter Zoombewegung, kurze Überblendung (Platzhalter bis zur Übergangsbibliothek)
 - Hochkant-Fotos füllen das Bild, quadratische/breite Fotos liegen auf unscharfem Hintergrund

@@ -8,7 +8,7 @@ import { drawEndCard, drawTitleCard, drawTitleText, endSeconds, TITLE_SEC, type 
 import { drawThanksCard, THANKS_SEC } from './thanksCard';
 import { crewSeconds, drawCrewCard, type CrewMember } from './crewCard';
 import type { SkipperSettings } from '../skipper';
-import { drawClipFrame } from './drawClip';
+import { drawClipFrame, type ClipFit } from './drawClip';
 import { drawPhoto } from './drawPhoto';
 import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
@@ -17,7 +17,7 @@ import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Seg
 
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
-  | { kind: 'clip'; clip: ClipReader; caption?: string }
+  | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit }
   | { kind: 'title'; info: DayInfo }
   | { kind: 'titleText'; top: string[]; main: string }
   | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
@@ -71,6 +71,8 @@ export class Scene {
   private layerB: CanvasRenderingContext2D | null = null;
   /** Länge des Videos in Sekunden. */
   readonly duration: number;
+  /** laufende Nummer jedes Clips, damit der Schwenk abwechselnd links bzw. rechts beginnt */
+  private readonly clipNo: number[];
 
   constructor(
     private readonly items: SceneItem[],
@@ -83,6 +85,8 @@ export class Scene {
     );
     this.transitions = cuts.map((c) => getTransition(c.transition));
     this.duration = totalSeconds(this.segs);
+    let n = 0;
+    this.clipNo = items.map((it) => (it.kind === 'clip' ? n++ : -1));
   }
 
   async draw(ctx: CanvasRenderingContext2D, t: number): Promise<void> {
@@ -127,7 +131,10 @@ export class Scene {
         drawPhoto(ctx, it.photo, a.progress, a.index);
         break;
       case 'clip':
-        if (frame) drawClipFrame(ctx, frame, it.clip.width, it.clip.height, it.clip.fillsFrame);
+        if (frame) {
+          const d = it.clip.duration;
+          drawClipFrame(ctx, frame, it.clip.width, it.clip.height, it.clip.fillsFrame, it.fit ?? 'full', d > 0 ? a.local / d : 0, d, this.clipNo[a.index] % 2 === 1);
+        }
         break;
       case 'title':
         drawTitleCard(ctx, it.info, a.local, this.ft);

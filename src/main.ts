@@ -1,6 +1,7 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { MAX_ITEMS, VIDEO } from './config';
+import { FILL_MAX_ASPECT, MAX_ITEMS, VIDEO } from './config';
+import { CLIP_FITS, type ClipFit } from './render/drawClip';
 import { ClipReader, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
@@ -41,6 +42,15 @@ interface Item {
   error?: string;
   /** Optionale Bildunterschrift. */
   caption: string;
+  /** Nur Querformat-Clips: wie sie ins Hochformat kommen. */
+  fit?: ClipFit;
+  landscape?: boolean;
+}
+
+const CLIP_FIT_KEY = 'toernclip.clipFit';
+function defaultClipFit(): ClipFit {
+  const v = localStorage.getItem(CLIP_FIT_KEY);
+  return v === 'center' || v === 'full' ? v : 'pan';
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -269,6 +279,8 @@ async function loadClipInfo(it: Item): Promise<void> {
     const info = await probeClip(it.file);
     it.duration = info.duration;
     it.thumbUrl = info.thumbUrl;
+    it.landscape = info.width / info.height > FILL_MAX_ASPECT;
+    if (it.landscape) it.fit ??= defaultClipFit();
     it.state = 'ready';
   } catch (err) {
     console.error(err);
@@ -297,6 +309,19 @@ function renderList(): void {
           <button class="icon-btn" data-act="del" aria-label="Entfernen">✕</button>
         </div>
         <input class="caption" type="text" maxlength="120" enterkeyhint="done" placeholder="Bildunterschrift (optional)" />`;
+      if (it.kind === 'clip' && it.landscape) {
+        const sel = document.createElement('select');
+        sel.className = 'clip-fit';
+        sel.setAttribute('aria-label', 'Querformat-Clip im Hochformat');
+        for (const f of CLIP_FITS) sel.add(new Option(f.label, f.id));
+        sel.value = it.fit ?? defaultClipFit();
+        sel.disabled = busy;
+        sel.onchange = () => {
+          it.fit = sel.value as ClipFit;
+          localStorage.setItem(CLIP_FIT_KEY, it.fit);
+        };
+        li.append(sel);
+      }
       const cap = li.querySelector<HTMLInputElement>('.caption')!;
       cap.value = it.caption;
       cap.disabled = busy;
@@ -415,7 +440,7 @@ async function render(): Promise<void> {
       sceneItems.push(
         it.kind === 'photo'
           ? { kind: 'photo', photo: await preparePhoto(it.file), caption }
-          : { kind: 'clip', clip: await ClipReader.open(it.file), caption },
+          : { kind: 'clip', clip: await ClipReader.open(it.file), caption, fit: it.fit },
       );
     }
     if (hasEnd(day)) {
