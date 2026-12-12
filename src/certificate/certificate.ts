@@ -397,10 +397,14 @@ export async function makeCertificate(data: CertData): Promise<File> {
       ctx.fillText(t.placeDate, M, lineY + 36);
       ctx.fillText(t.signature, sx, lineY + 36);
       const sk = data.skipper;
-      const lic = sk.licence.trim() ? `${t.licence}: ${sk.licence.trim()}${sk.licenceNo.trim() ? ` ${t.no} ${sk.licenceNo.trim()}` : ''}` : '';
+      // „SHS-013266-E“ enthält die Lizenz schon, dann nur die Nummer zeigen
+      const licNo = sk.licenceNo.trim();
+      const licName = sk.licence.trim();
+      const licText = licNo && licName && licNo.toUpperCase().startsWith(licName.toUpperCase()) ? licNo : [licName, licNo && `${t.no} ${licNo}`].filter(Boolean).join(' ');
+      const lic = licText ? `${t.licence}: ${licText}` : '';
       ctx.font = f(700, 30);
       ctx.fillStyle = '#1d2733';
-      ctx.fillText(fitOne(ctx, `${sk.name.trim()} · Skipper`, half), sx, lineY + 84);
+      ctx.fillText(fitOne(ctx, `${sk.fullName.trim() || sk.name.trim()} · Skipper`, half), sx, lineY + 84);
       ctx.font = f(400, 26);
       if (lic) ctx.fillText(fitOne(ctx, lic, half), sx, lineY + 122);
       const contact = [sk.email.trim(), sk.website.trim()].filter(Boolean).join(' · ');

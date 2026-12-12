@@ -90,6 +90,7 @@ for (const [k, el] of Object.entries(skFields) as [keyof typeof skFields, HTMLIn
 for (const [k, id] of [
   ['licence', 'sk-licence'],
   ['licenceNo', 'sk-licence-no'],
+  ['fullName', 'sk-full-name'],
 ] as const) {
   const el = $<HTMLInputElement>(id);
   el.value = skipper[k];

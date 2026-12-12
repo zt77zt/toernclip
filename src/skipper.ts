@@ -11,6 +11,8 @@ export interface SkipperSettings {
   contactInDayFilms: boolean;
   /** Dankeschön-Abspann im Gesamtfilm. */
   thanksInToernFilm: boolean;
+  /** Vollständiger Name für den Meilennachweis. */
+  fullName: string;
   /** Höchste Lizenz für den Meilennachweis, z. B. "SHS". */
   licence: string;
   /** Nummer der Lizenz (optional). */
@@ -27,8 +29,9 @@ export const DEFAULT_SKIPPER: SkipperSettings = {
   thanksUrl: 'https://zt77zt.github.io/toernclip/danke/',
   contactInDayFilms: false,
   thanksInToernFilm: true,
+  fullName: 'Tomasz Ziemiakowski',
   licence: 'SHS',
-  licenceNo: '',
+  licenceNo: 'SHS-013266-E',
   signature: '',
 };
 
@@ -36,7 +39,11 @@ const KEY = 'toernclip.skipper';
 
 export function loadSkipper(): SkipperSettings {
   try {
-    return { ...DEFAULT_SKIPPER, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SkipperSettings>) };
+    const s = { ...DEFAULT_SKIPPER, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SkipperSettings>) };
+    // leere Felder für den Meilennachweis mit Tomeks Angaben füllen
+    if (!s.fullName.trim()) s.fullName = DEFAULT_SKIPPER.fullName;
+    if (!s.licenceNo.trim()) s.licenceNo = DEFAULT_SKIPPER.licenceNo;
+    return s;
   } catch {
     return { ...DEFAULT_SKIPPER };
   }
