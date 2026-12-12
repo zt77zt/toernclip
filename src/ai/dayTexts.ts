@@ -153,3 +153,46 @@ export async function testConnection(): Promise<{ ok: boolean; costUsd: number }
   });
   return { ok: data.ok, costUsd };
 }
+
+const PickSchema = z.object({
+  picks: z.array(z.object({ photo: z.number().int(), why: z.string() })),
+});
+
+export interface PhotoPick {
+  /** Index in der übergebenen Liste (0-basiert), in empfohlener Filmreihenfolge */
+  index: number;
+  why: string;
+}
+
+/** Wählt aus bis zu 30 Fotos die besten für den Tagesfilm, in sinnvoller Reihenfolge. */
+export async function pickPhotos(
+  images: ImagePart[],
+  facts: DayFacts,
+  keywords: string,
+  max: number,
+  toernId: string | null = null,
+): Promise<{ picks: PhotoPick[]; costUsd: number }> {
+  const n = images.length;
+  const hi = Math.max(1, Math.min(10, max, n));
+  const lo = Math.min(hi, n <= 4 ? n : 5);
+  const content: (string | ImagePart)[] = [`Fakten zum Tag:\n${factsText(facts)}`, `Stichworte des Skippers: ${keywords.trim() || '(keine)'}`];
+  images.forEach((img, k) => content.push(`Foto ${k + 1}:`, img));
+  content.push(
+    `Wähle für das Erinnerungsvideo dieses Segeltags ${lo === hi ? hi : `${lo} bis ${hi}`} Fotos aus. ` +
+      'Bevorzuge scharfe, gut belichtete und abwechslungsreiche Bilder: Crew, Boot, Wasser, Landschaft, Ankerplatz, besondere Momente. ' +
+      'Lass unscharfe, verwackelte, sehr ähnliche oder doppelte Bilder weg. ' +
+      'Gib sie in einer guten Reihenfolge für den Film zurück, meist nach dem Tagesablauf (Ablegen, unterwegs, Ankerplatz, Abend). ' +
+      'photo ist die Nummer des Fotos (1 bis ' + n + '), why ein kurzer Grund auf Deutsch, höchstens 8 Wörter.',
+  );
+  const { data, costUsd } = await ask({ system: SYSTEM_BASE, content, schema: PickSchema, maxTokens: 6000, toernId });
+  const seen = new Set<number>();
+  const picks: PhotoPick[] = [];
+  for (const p of data.picks) {
+    const i = p.photo - 1;
+    if (i >= 0 && i < n && !seen.has(i) && picks.length < hi) {
+      seen.add(i);
+      picks.push({ index: i, why: p.why.trim() });
+    }
+  }
+  return { picks, costUsd };
+}

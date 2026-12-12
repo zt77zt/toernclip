@@ -261,6 +261,10 @@ $('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten blei
 fileInput.addEventListener('change', () => {
   const files = Array.from(fileInput.files ?? []).filter((f) => f.type.startsWith('image/') || isVideoFile(f) || f.type === '');
   fileInput.value = '';
+  addFiles(files);
+});
+
+function addFiles(files: File[]): void {
   const room = MAX_ITEMS - items.length;
   if (files.length > room) showError(`Höchstens ${MAX_ITEMS} Fotos. ${files.length - room} wurden nicht übernommen.`);
   else hideError();
@@ -274,7 +278,7 @@ fileInput.addEventListener('change', () => {
     }
   }
   renderList();
-});
+}
 
 async function loadClipInfo(it: Item): Promise<void> {
   try {
@@ -843,6 +847,8 @@ aiPanel = new AiPanel({
   langs: currentLangs,
   toernId: () => toernPanel.currentToern()?.id ?? null,
   busy: () => busy,
+  room: () => MAX_ITEMS - items.length,
+  addPhotos: addFiles,
 });
 
 transitions.setDate(dayFields.date.value);

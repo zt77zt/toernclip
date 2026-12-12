@@ -70,6 +70,12 @@
         <label class="field">Ton
           <select id="ai-tone" class="wide-select"></select>
         </label>
+        <div class="field">Fotoauswahl
+          <label class="btn btn-secondary" for="ai-pick-input" id="ai-pick-label">📷 Bis zu 30 Fotos zur Auswahl laden</label>
+          <input id="ai-pick-input" type="file" accept="image/*" multiple hidden />
+          <div id="ai-pick-grid" class="ai-pick-grid"></div>
+          <button id="ai-pick-apply" class="btn btn-primary" type="button" hidden>✔️ Ausgewählte übernehmen</button>
+        </div>
         <button id="ai-suggest" class="btn btn-primary" type="button">✨ Texte vorschlagen</button>
         <button id="ai-translate" class="btn btn-secondary" type="button" hidden>🌐 Texte in die zweite Sprache übersetzen</button>
         <p id="ai-status" class="hint" hidden></p>

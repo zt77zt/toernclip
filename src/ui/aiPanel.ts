@@ -25,7 +25,12 @@ export interface AiHost {
   langs(): FilmLangs;
   toernId(): string | null;
   busy(): boolean;
+  /** Wie viele Aufnahmen noch in den Tagesfilm passen */
+  room(): number;
+  addPhotos(files: File[]): void;
 }
+
+const PICK_MAX = 30;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -43,6 +48,15 @@ export class AiPanel {
   private readonly clearBtn = $<HTMLButtonElement>('ai-key-clear');
   private readonly settingsStatus = $<HTMLElement>('ai-settings-status');
   private readonly costLine = $<HTMLElement>('ai-cost');
+  private readonly pickInput = $<HTMLInputElement>('ai-pick-input');
+  private readonly pickLabel = $<HTMLLabelElement>('ai-pick-label');
+  private readonly pickGrid = $<HTMLElement>('ai-pick-grid');
+  private readonly pickApply = $<HTMLButtonElement>('ai-pick-apply');
+  private pickFiles: File[] = [];
+  private pickUrls: string[] = [];
+  /** gewählte Fotos (Index in pickFiles) in Filmreihenfolge */
+  private picked: number[] = [];
+  private pickWhy = new Map<number, string>();
   private working = false;
   private undo: { dayText: string; captions: string[] } | null = null;
 
@@ -77,6 +91,12 @@ export class AiPanel {
     this.suggestBtn.onclick = () => void this.suggest();
     this.translateBtn.onclick = () => void this.translate();
     this.undoBtn.onclick = () => this.doUndo();
+    this.pickInput.onchange = () => {
+      const files = Array.from(this.pickInput.files ?? []).filter((f) => f.type.startsWith('image/') || f.type === '');
+      this.pickInput.value = '';
+      if (files.length) void this.pick(files);
+    };
+    this.pickApply.onclick = () => this.applyPicks();
     window.addEventListener('online', () => this.refresh());
     window.addEventListener('offline', () => this.refresh());
     this.refresh();
@@ -84,6 +104,7 @@ export class AiPanel {
 
   /** Neuer Tag: Stichworte und alte Vorschläge leeren. */
   reset(): void {
+    this.clearPicks();
     this.keywords.value = '';
     localStorage.removeItem('toernclip.ai.keywords');
     this.variantsBox.replaceChildren();
@@ -101,6 +122,9 @@ export class AiPanel {
     const offline = !navigator.onLine;
     const busy = this.working || this.host.busy();
     this.suggestBtn.disabled = busy || offline;
+    this.pickInput.disabled = busy || offline;
+    this.pickLabel.classList.toggle('disabled', busy || offline);
+    this.pickApply.disabled = busy;
     this.translateBtn.hidden = !this.host.langs().second;
     this.translateBtn.disabled = busy || offline;
     if (offline && on && !this.working) this.show('Offline: Der KI-Helfer braucht Internet, alles andere geht weiter.');
@@ -179,6 +203,91 @@ export class AiPanel {
       this.renderVariants(variants);
       return `Drei Vorschläge (Kosten ${formatCost(costUsd)}). Tippe auf „Übernehmen“, danach kannst du alles ändern.`;
     });
+  }
+
+  private clearPicks(): void {
+    for (const u of this.pickUrls) URL.revokeObjectURL(u);
+    this.pickFiles = [];
+    this.pickUrls = [];
+    this.picked = [];
+    this.pickWhy.clear();
+    this.pickGrid.replaceChildren();
+    this.pickApply.hidden = true;
+  }
+
+  private async pick(files: File[]): Promise<void> {
+    const room = this.host.room();
+    if (room <= 0) {
+      this.show('Der Tag hat schon 10 Aufnahmen. Entferne erst welche, dann kann ich auswählen.', true);
+      return;
+    }
+    this.clearPicks();
+    const extra = files.length - PICK_MAX;
+    this.pickFiles = files.slice(0, PICK_MAX);
+    this.pickUrls = this.pickFiles.map((f) => URL.createObjectURL(f));
+    this.renderPicks();
+    await this.run(`📷 ${this.pickFiles.length} Fotos werden angeschaut …`, async () => {
+      const images: ImagePart[] = [];
+      for (let i = 0; i < this.pickFiles.length; i++) {
+        this.show(`📷 Fotos vorbereiten … ${i + 1} von ${this.pickFiles.length}`);
+        images.push(await imagePart(this.pickFiles[i], 512));
+      }
+      this.show('📷 Die KI wählt aus … (dauert meist 10 bis 20 Sekunden)');
+      const { picks, costUsd } = await (await texts()).pickPhotos(images, this.facts(), this.keywords.value, room, this.host.toernId());
+      this.picked = picks.map((p) => p.index);
+      for (const p of picks) this.pickWhy.set(p.index, p.why);
+      this.renderPicks();
+      return (
+        `${picks.length} von ${this.pickFiles.length} Fotos vorgeschlagen (Kosten ${formatCost(costUsd)}). ` +
+        'Tippe Fotos an, um sie dazu- oder wegzunehmen. Die Zahl ist die Reihenfolge im Film.' +
+        (extra > 0 ? ` ${extra} Fotos über 30 wurden nicht angeschaut.` : '')
+      );
+    });
+  }
+
+  private renderPicks(): void {
+    const room = this.host.room();
+    const cells = this.pickFiles.map((f, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const pos = this.picked.indexOf(i);
+      b.className = 'ai-pick' + (pos >= 0 ? ' on' : '');
+      b.setAttribute('aria-pressed', String(pos >= 0));
+      b.title = this.pickWhy.get(i) ?? f.name;
+      const img = document.createElement('img');
+      img.src = this.pickUrls[i];
+      img.alt = '';
+      img.loading = 'lazy';
+      b.append(img);
+      if (pos >= 0) {
+        const no = document.createElement('span');
+        no.className = 'ai-pick-no';
+        no.textContent = String(pos + 1);
+        b.append(no);
+      }
+      b.onclick = () => {
+        const p = this.picked.indexOf(i);
+        if (p >= 0) this.picked.splice(p, 1);
+        else if (this.picked.length < room) this.picked.push(i);
+        else this.show(`Höchstens ${room} Fotos passen noch in den Tagesfilm.`);
+        this.renderPicks();
+      };
+      return b;
+    });
+    const why = document.createElement('p');
+    why.className = 'hint ai-pick-why';
+    why.textContent = this.picked.map((i, k) => `${k + 1}. ${this.pickWhy.get(i) || this.pickFiles[i].name}`).join(' · ');
+    this.pickGrid.replaceChildren(...cells, ...(this.picked.length ? [why] : []));
+    this.pickApply.hidden = this.picked.length === 0;
+    this.pickApply.textContent = `✔️ ${this.picked.length} ${this.picked.length === 1 ? 'Foto' : 'Fotos'} übernehmen`;
+  }
+
+  private applyPicks(): void {
+    const files = this.picked.map((i) => this.pickFiles[i]);
+    if (!files.length) return;
+    this.host.addPhotos(files);
+    this.clearPicks();
+    this.show(`${files.length} Fotos in den Tag übernommen. Reihenfolge kannst du oben mit ▲ ▼ ändern.`);
   }
 
   private renderVariants(variants: DayVariant[]): void {

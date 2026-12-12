@@ -9,6 +9,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Modell Claude Haiku 5.5 (`claude-haiku-5-5`), direkt aus dem Browser über `@anthropic-ai/sdk` (`dangerouslyAllowBrowser`), Structured Outputs mit zod, effort `low`; SDK und zod werden erst beim ersten Aufruf geladen
 - 7a: Schlüssel, Verbindungstest, Kostenanzeige gesamt und pro Törn (`src/ai/haiku.ts`)
 - 7b: drei Vorschläge für Tagestext und Bildunterschriften aus Stichworten, verkleinerten Fotos (max. 768 px) und Routenzahlen, Ton locker/poetisch/knapp; Übersetzen in die zweite Filmsprache im Format „A / B“; Übernehmen und Rückgängig (`src/ai/dayTexts.ts`, `src/ui/aiPanel.ts`)
+- 7c: Fotoauswahl: bis zu 30 Fotos laden (512 px an Haiku), Vorschlag mit Reihenfolge und Grund, antippen zum Ändern, Übernehmen fügt sie dem Tag hinzu (max. 10 Aufnahmen)
 - Gesendet werden nie Videos, GPX-Punkte, Unterschrift oder Lizenz
 
 ## Stand: Schritt 6 – Gesamtfilm
