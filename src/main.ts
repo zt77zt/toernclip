@@ -590,6 +590,9 @@ async function renderToern(): Promise<void> {
     const blank: DayInfo = { date: first.date, start: '', dest: '', bay: '', dayText: '' };
     const ft = new FilmText(toern.langs ?? loadDefaultLangs());
     sceneItems.push({ kind: 'titleText', top: ft.dateRange(first.date, last.date), main: toern.name });
+    // Crew direkt nach dem Titel vorstellen (Tomeks Wunsch), dann die Gesamtroute.
+    const crew = crewPanel.members();
+    if (crewToggle.checked && crew.length) sceneItems.push({ kind: 'crew', skipperName: skipper.name, crew });
     const routes = days.map((d) => d.route).filter((r): r is RouteData => !!r && r.points.length >= 2);
     if (routes.length) {
       const merged = mergeRoutes(routes);
@@ -616,8 +619,6 @@ async function renderToern(): Promise<void> {
       setProgress(0, `Tagesfilm ${i + 1} von ${days.length} wird geöffnet …`);
       sceneItems.push({ kind: 'clip', clip: await ClipReader.open(days[i].video) });
     }
-    const crew = crewPanel.members();
-    if (crewToggle.checked && crew.length) sceneItems.push({ kind: 'crew', skipperName: skipper.name, crew });
     if (toernPanel.thanksOn) sceneItems.push({ kind: 'thanks', skipper });
     const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: 0.8 }));
     const scene = new Scene(sceneItems, cuts, ft);
