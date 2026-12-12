@@ -1,6 +1,7 @@
 import type { RouteData } from '../route/gpx';
 import type { FilmLangs } from '../i18n';
 import type { Yacht } from '../certificate/certificate';
+import type { BoatKind } from '../render/boat';
 
 /** Gespeicherter Tagesfilm. Das Video liegt als Blob in IndexedDB (auf dem Gerät, nicht im Arbeitsspeicher). */
 export interface DayFilm {
@@ -26,6 +27,8 @@ export interface Toern {
   langs?: FilmLangs;
   /** Yachtdaten für den Meilennachweis */
   yacht?: Yacht;
+  /** Boot auf der Routenkarte */
+  boat?: BoatKind;
 }
 
 const DB_NAME = 'toernclip';

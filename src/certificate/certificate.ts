@@ -10,6 +10,7 @@ import type { DayInfo } from '../render/cards';
 import { VIDEO } from '../config';
 import type { SkipperSettings } from '../skipper';
 import { canvasesToPdf } from './pdf';
+import type { BoatKind } from '../render/boat';
 
 export type CrewFunction = 'crew' | 'coskipper' | 'watch' | 'navigator';
 export const CREW_FUNCTIONS: CrewFunction[] = ['crew', 'coskipper', 'watch', 'navigator'];
@@ -46,6 +47,7 @@ export interface CertData {
   /** Gesamtroute der gewählten Tage (für die kleine Karte) */
   route: RouteData | null;
   dayEnds: number[];
+  boat?: BoatKind;
 }
 
 const T = {
@@ -181,7 +183,7 @@ async function mapImage(data: CertData): Promise<HTMLCanvasElement | null> {
     data.route,
     info,
     99,
-    { headline: '', startLabel: first?.from ?? '', endLabel: last?.to ?? '', statsSub: [], dayEnds: data.dayEnds, drawSec: 1 },
+    { headline: '', startLabel: first?.from ?? '', endLabel: last?.to ?? '', statsSub: [], dayEnds: data.dayEnds, drawSec: 1, boat: data.boat ? { kind: data.boat, view: 'top' } : null },
     new FilmText({ primary: data.lang, second: null }),
   );
   const crop = Object.assign(document.createElement('canvas'), { width: 1000, height: 1180 });

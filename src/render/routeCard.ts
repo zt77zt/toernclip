@@ -1,6 +1,7 @@
 import { VIDEO } from '../config';
 import { formatDurationHm, type RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
+import { drawBoatSide, drawBoatTop, type BoatKind, type BoatView } from './boat';
 import { landTiles } from '../route/land';
 import type { DayInfo } from './cards';
 import { drawCardBackground, routeLabel } from './cards';
@@ -202,6 +203,8 @@ export interface RouteCardOptions {
   dayEnds?: number[];
   /** Dauer der Linienanimation in Sekunden */
   drawSec?: number;
+  /** Boot statt Punkt an der Spitze der Linie */
+  boat?: { kind: BoatKind; view: BoatView } | null;
 }
 
 export function drawRouteCard(
@@ -328,7 +331,7 @@ export function drawRouteCard(
   }
 
   // Boot an der Spitze
-  if (f > 0 && f < 1) {
+  if (f > 0 && f < 1 && !opts.boat) {
     ctx.save();
     ctx.globalAlpha = base;
     ctx.fillStyle = '#ffffff';
@@ -337,8 +340,23 @@ export function drawRouteCard(
     ctx.fill();
     ctx.restore();
   }
+  const boat = opts.boat;
+  const boatDraw = boat && f > 0 ? () => {
+    // Kurs aus einem Stück Linie vor und hinter dem Boot (glättet Zickzack)
+    // am Ziel längeres Stück nehmen, damit Hafenmanöver das Boot nicht verdrehen
+    const back = pointAt(p, Math.max(0, f - (f >= 1 ? 0.08 : 0.035)));
+    const fwd = pointAt(p, Math.min(1, f + 0.01));
+    const ang = Math.atan2(fwd.y - back.y, fwd.x - back.x);
+    ctx.save();
+    ctx.globalAlpha = base;
+    if (boat.view === 'top') drawBoatTop(ctx, head2.x, head2.y, ang, boat.kind);
+    else drawBoatSide(ctx, head2.x, head2.y + 10, Math.cos(ang) >= 0 ? 1 : -1, boat.kind);
+    ctx.restore();
+  } : null;
 
-  // Ziel erscheint, wenn die Linie ankommt
+  boatDraw?.();
+
+  // Ziel erscheint, wenn die Linie ankommt (über dem Boot, damit der Name lesbar bleibt)
   const end = p.pts[p.pts.length - 1];
   const arrive = smooth((local - DRAW_START - drawSec) / 0.4);
   if (arrive > 0) {

@@ -145,6 +145,7 @@ export class CertPanel {
         issued: new Date(),
         route: merged?.route ?? null,
         dayEnds: merged?.dayEnds ?? [],
+        boat: this.toern.boat ?? (localStorage.getItem('toernclip.boat') === 'cat' ? 'cat' : 'mono'),
       });
       const sk = this.getSkipper();
       const missing = [!sk.signature && 'Unterschrift', !this.toern.yacht?.name.trim() && 'Yachtname'].filter(Boolean);

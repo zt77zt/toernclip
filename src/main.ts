@@ -21,6 +21,7 @@ import { CertPanel } from './ui/certPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
 import { putToern } from './store/db';
+import type { BoatKind } from './render/boat';
 import { fitMusic } from './media/music';
 
 declare const __BUILD_TIME__: string;
@@ -404,7 +405,7 @@ async function render(): Promise<void> {
     if (route) {
       setProgress(0, 'Karte wird vorbereitet …');
       await prepareRouteMap(route).catch((err) => console.warn('Karte nicht verfügbar:', err));
-      sceneItems.push({ kind: 'route', route, info: day });
+      sceneItems.push({ kind: 'route', route, info: day, opts: { boat: { kind: currentBoat(), view: 'top' } } });
     }
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
@@ -581,6 +582,7 @@ async function renderToern(): Promise<void> {
           statsSub: ft.t('daysAtSea', days.length),
           dayEnds: merged.dayEnds,
           drawSec,
+          boat: { kind: toern.boat ?? currentBoat(), view: 'top' },
         },
       });
     }
@@ -659,6 +661,7 @@ function currentLangs(): FilmLangs {
 
 function showLangs(): void {
   const l = currentLangs();
+  boatSelect.value = currentBoat();
   langPrimary.value = l.primary;
   langSecond.value = l.second ?? '';
   const t = toernPanel.currentToern();
@@ -666,6 +669,23 @@ function showLangs(): void {
     (t ? `Gilt für alle Filme des Törns „${t.name}“ (${langsLabel(l)}). ` : '') +
     (l.second ? 'Eigene Texte zweisprachig mit „/“ trennen, z. B. „Traumbucht / Wymarzona zatoka“.' : 'Eigene Texte erscheinen so, wie du sie schreibst.');
 }
+
+// ---- Boot auf der Karte (pro Törn, Standard zuletzt gewählt) ----
+const boatSelect = $<HTMLSelectElement>('boat-kind');
+const BOAT_KEY = 'toernclip.boat';
+function currentBoat(): BoatKind {
+  const b = toernPanel.currentToern()?.boat ?? localStorage.getItem(BOAT_KEY);
+  return b === 'cat' ? 'cat' : 'mono';
+}
+boatSelect.addEventListener('change', async () => {
+  const b: BoatKind = boatSelect.value === 'cat' ? 'cat' : 'mono';
+  localStorage.setItem(BOAT_KEY, b);
+  const t = toernPanel.currentToern();
+  if (t) {
+    t.boat = b;
+    await putToern(t);
+  }
+});
 
 async function onLangChange(): Promise<void> {
   const primary = langPrimary.value as Lang;
