@@ -13,7 +13,7 @@ import { smooth } from './timeline';
 export const ROUTE_SEC = 5.5;
 /** Zeit, in der die Linie gezeichnet wird (nach kurzer Pause am Anfang). */
 const DRAW_START = 0.5;
-const DRAW_SEC = 3.2;
+export const DRAW_SEC = 3.2;
 
 const ACCENT = '#ffb547';
 const MUTED = '#a9bdd0';
@@ -454,6 +454,111 @@ export interface RouteCardOptions {
   boat?: { kind: BoatKind; view: BoatView } | null;
   /** Kartenstil (vorher mit prepareRouteMap(route, style) vorbereiten) */
   mapStyle?: MapStyle;
+  /** Fotos, die aufpoppen, wenn das Boot an ihrem Routenpunkt vorbeikommt */
+  photos?: MapPhoto[];
+}
+
+export interface MapPhoto {
+  img: CanvasImageSource;
+  w: number;
+  h: number;
+  /** Index in route.points */
+  index: number;
+}
+
+/** Umkehrung von easeInOut */
+function easeInOutInv(y: number): number {
+  return y < 0.5 ? Math.sqrt(y / 2) : 1 - Math.sqrt(2 * (1 - y)) / 2;
+}
+
+function easeOutBack(x: number): number {
+  const c = 1.7;
+  return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
+}
+
+const PHOTO_BIG = 250;
+const PHOTO_SMALL = 92;
+
+/** Fotos an der Route: groß aufpoppen, wenn das Boot vorbeikommt, dann klein als Erinnerung liegen bleiben. */
+function drawMapPhotos(
+  ctx: CanvasRenderingContext2D,
+  p: Prepared,
+  photos: MapPhoto[],
+  local: number,
+  drawSec: number,
+  base: number,
+): void {
+  const W = VIDEO.width;
+  const list = photos
+    .map((ph) => {
+      const frac = p.total > 0 ? (p.cum[Math.min(ph.index, p.cum.length - 1)] ?? 0) / p.total : 0;
+      return { ph, frac, pass: DRAW_START + easeInOutInv(Math.min(1, Math.max(0, frac))) * drawSec };
+    })
+    .sort((a, b) => a.pass - b.pass);
+  // erst die kleinen (schon gezeigten), dann das gerade große obenauf
+  const order = list.map((x, k) => ({ ...x, next: list[k + 1]?.pass ?? Infinity }));
+  const sized = order
+    .filter((x) => local >= x.pass)
+    .map((x) => {
+      const a = local - x.pass;
+      const hold = Math.min(0.9, Math.max(0.35, x.next - x.pass));
+      let size: number;
+      let pop = 1;
+      if (a < 0.28) {
+        pop = easeOutBack(a / 0.28);
+        size = PHOTO_BIG * Math.max(0.05, pop);
+      } else if (a < hold) {
+        size = PHOTO_BIG;
+      } else {
+        const k = smooth((a - hold) / 0.35);
+        size = PHOTO_BIG + (PHOTO_SMALL - PHOTO_BIG) * k;
+      }
+      return { ...x, size, alpha: Math.min(1, a / 0.12) };
+    })
+    .sort((a, b) => a.size - b.size);
+
+  for (const x of sized) {
+    const q = pointAt(p, x.frac);
+    const s = x.size;
+    const border = s > 150 ? 8 : 5;
+    const stem = s > 150 ? 22 : 12;
+    // über dem Routenpunkt, oben am Rand darunter
+    const above = q.y - stem - s > 300;
+    const cx = Math.min(W - s / 2 - 24, Math.max(s / 2 + 24, q.x));
+    const top = above ? q.y - stem - s : q.y + stem;
+    ctx.save();
+    ctx.globalAlpha = base * x.alpha;
+    // Punkt auf der Route
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+    // Rahmen mit Spitze zur Route
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    ctx.beginPath();
+    ctx.roundRect(cx - s / 2 - border, top - border, s + 2 * border, s + 2 * border, 14);
+    const tipX = Math.min(cx + s / 2 - 10, Math.max(cx - s / 2 + 10, q.x));
+    if (above) {
+      ctx.moveTo(tipX - stem * 0.7, top + s + border - 1);
+      ctx.lineTo(q.x, q.y - 4);
+      ctx.lineTo(tipX + stem * 0.7, top + s + border - 1);
+    } else {
+      ctx.moveTo(tipX - stem * 0.7, top - border + 1);
+      ctx.lineTo(q.x, q.y + 4);
+      ctx.lineTo(tipX + stem * 0.7, top - border + 1);
+    }
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    // quadratischer Ausschnitt aus der Mitte
+    const side = Math.min(x.ph.w, x.ph.h);
+    ctx.beginPath();
+    ctx.roundRect(cx - s / 2, top, s, s, 8);
+    ctx.clip();
+    ctx.drawImage(x.ph.img, (x.ph.w - side) / 2, (x.ph.h - side) / 2, side, side, cx - s / 2, top, s, s);
+    ctx.restore();
+  }
 }
 
 export function drawRouteCard(
@@ -611,6 +716,8 @@ export function drawRouteCard(
     else drawBoatSide(ctx, head2.x, head2.y + 10, Math.cos(ang) >= 0 ? 1 : -1, boat.kind);
     ctx.restore();
   } : null;
+
+  if (opts.photos?.length && f > 0) drawMapPhotos(ctx, p, opts.photos, local, drawSec, base);
 
   boatDraw?.();
 

@@ -6,6 +6,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 ## Ausbau nach Schritt 7
 
 - Wind und Wetter pro Tag (Karte 1, von Hand, offline): Beaufort, Richtung, Himmel. Erscheint unter dem Tempo auf der Routenkarte („☀️ 4 Bft NO“, PL „4°B“, EN „F4“), im Törnlogbuch und in den KI-Texten. Wird mit dem Tagesfilm gespeichert. Code: `src/weather.ts`
+- Fotos auf der Karte: Aufnahmezeit (und GPS, falls vorhanden) aus dem EXIF (`src/media/exif.ts`), Zuordnung zur GPX-Spur (`src/route/photoPlace.ts`, Zeit ±20 min, GPS ≤ 3 km). Die Fotos poppen auf der Routenkarte auf, wenn das Boot vorbeikommt, und bleiben klein liegen; die Karte wird dafür bis 3 s länger. Schalter „📍 Fotos auf der Karte zeigen“ in Karte 4. Die Android-Fotoauswahl entfernt meist die GPS-Daten, darum zählt in der Praxis die Aufnahmezeit. Nur für neu geladene GPX (Zeiten pro Punkt: `RouteData.startMs/tSec`).
 
 ## Schritt 7 – KI-Helfer (optional, im Aufbau)
 

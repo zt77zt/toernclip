@@ -14,7 +14,9 @@ import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
 import { TRANSITIONS } from './transitions';
 import { RoutePanel } from './ui/routePanel';
-import { mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapStyle } from './render/routeCard';
+import { DRAW_SEC, mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapPhoto, type MapStyle } from './render/routeCard';
+import { readPhotoMeta, type PhotoMeta } from './media/exif';
+import { MAP_PHOTOS_KEY, mapPhotosOn, placePhoto, routeExtraSec, type PhotoPlace } from './route/photoPlace';
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, listLines, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
@@ -50,6 +52,18 @@ interface Item {
   /** Nur Querformat-Clips: wie sie ins Hochformat kommen. */
   fit?: ClipFit;
   landscape?: boolean;
+  /** Nur Fotos: Aufnahmezeit und GPS aus EXIF (undefined = noch nicht gelesen) */
+  meta?: PhotoMeta | null;
+}
+
+/** Wo das Foto auf der Tagesroute liegt (null: nicht zuordenbar oder ausgeschaltet) */
+function photoPlaceOf(it: Item): PhotoPlace | null {
+  const route = routePanel.getRoute();
+  if (it.kind !== 'photo' || !route || !mapPhotosOn()) return null;
+  return placePhoto(route, it.meta);
+}
+function mapPhotoCount(): number {
+  return items.filter((it) => photoPlaceOf(it)).length;
 }
 
 const CLIP_FIT_KEY = 'toernclip.clipFit';
@@ -192,7 +206,7 @@ const routePanel = new RoutePanel(
     dayFields.date.dispatchEvent(new Event('input'));
     dayFields.date.dispatchEvent(new Event('change'));
   },
-  () => updateSummary(),
+  () => renderList(),
   (route) => void suggestPlaces(route),
 );
 
@@ -315,7 +329,12 @@ function addFiles(files: File[]): void {
       items.push(it);
       void loadClipInfo(it);
     } else {
-      items.push({ id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '' });
+      const it: Item = { id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '' };
+      items.push(it);
+      void readPhotoMeta(file).then((m) => {
+        it.meta = m;
+        renderList();
+      });
     }
   }
   renderList();
@@ -377,7 +396,7 @@ function renderList(): void {
       if (it.thumbUrl) img.src = it.thumbUrl;
       li.querySelector('.num')!.textContent =
         it.kind === 'photo'
-          ? `${i + 1} · Foto`
+          ? `${i + 1} · Foto${photoPlaceOf(it) ? ' · 📍 Karte' : ''}`
           : `${i + 1} · Clip ${it.state === 'ready' ? fmtDuration(it.duration ?? 0) : it.state === 'loading' ? '…' : '⚠️'}`;
       const name = li.querySelector<HTMLElement>('.name')!;
       name.textContent = it.state === 'error' ? (it.error ?? 'Fehler') : it.file.name;
@@ -392,7 +411,28 @@ function renderList(): void {
       return li;
     }),
   );
+  updateMapPhotosHint();
   updateSummary();
+}
+
+function updateMapPhotosHint(): void {
+  const hint = document.getElementById('map-photos-hint');
+  if (!hint) return;
+  const photos = items.filter((it) => it.kind === 'photo');
+  const base = 'Fotos poppen an der Stelle auf, an der sie entstanden sind (nach Aufnahmezeit und GPX).';
+  if (!mapPhotosOn() || !photos.length || !routePanel.getRoute()) {
+    hint.textContent = base;
+    return;
+  }
+  const n = photos.filter((it) => photoPlaceOf(it)).length;
+  if (!n && !routePanel.getRoute()?.tSec) {
+    hint.textContent = 'Diese GPX wurde vor dem Update geladen: bitte die GPX-Datei noch einmal laden, dann kommen die Fotos auf die Karte.';
+    return;
+  }
+  hint.textContent =
+    n === photos.length
+      ? `Alle ${n} Fotos liegen auf der Route.`
+      : `${n} von ${photos.length} Fotos liegen auf der Route. Die anderen passen zeitlich nicht zur GPX-Aufzeichnung (oder haben keine Aufnahmezeit).`;
 }
 
 /** Zeitplan, wie er beim Export entsteht (für die Längenanzeige). */
@@ -400,7 +440,7 @@ function plannedTimeline(): TimelineItem[] {
   const day = readDay();
   const out: TimelineItem[] = [];
   if (hasTitle(day)) out.push({ kind: 'still', duration: TITLE_SEC });
-  if (routePanel.getRoute()) out.push({ kind: 'still', duration: ROUTE_SEC });
+  if (routePanel.getRoute()) out.push({ kind: 'still', duration: ROUTE_SEC + routeExtraSec(mapPhotoCount()) });
   for (const it of items) {
     out.push(it.kind === 'clip' ? { kind: 'clip', duration: it.duration ?? 0 } : { kind: 'still', duration: VIDEO.photoSec });
   }
@@ -469,6 +509,7 @@ async function render(): Promise<void> {
   abort = new AbortController();
   const release = await keepAwake();
   let sceneItems: SceneItem[] = [];
+  const mapPhotos: MapPhoto[] = [];
   const day = readDay();
   try {
     if (!(await pickCodec())) {
@@ -480,17 +521,27 @@ async function render(): Promise<void> {
       setProgress(0, 'Karte wird vorbereitet …');
       const mapStyle = currentMapStyle();
       await prepareRouteMap(route, mapStyle).catch((err) => console.warn('Karte nicht verfügbar:', err));
-      sceneItems.push({ kind: 'route', route, info: day, opts: { boat: { kind: currentBoat(), view: 'top' }, mapStyle } });
+      const extra = routeExtraSec(mapPhotoCount());
+      sceneItems.push({
+        kind: 'route',
+        route,
+        info: day,
+        seconds: ROUTE_SEC + extra,
+        opts: { boat: { kind: currentBoat(), view: 'top' }, mapStyle, drawSec: DRAW_SEC + extra, photos: mapPhotos },
+      });
     }
     for (let i = 0; i < items.length; i++) {
       setProgress(0, `Aufnahme ${i + 1} von ${items.length} wird vorbereitet …`);
       const it = items[i];
       const caption = it.caption.trim();
-      sceneItems.push(
-        it.kind === 'photo'
-          ? { kind: 'photo', photo: await preparePhoto(it.file), caption }
-          : { kind: 'clip', clip: await ClipReader.open(it.file), caption, fit: it.fit },
-      );
+      if (it.kind === 'photo') {
+        const photo = await preparePhoto(it.file);
+        const place = photoPlaceOf(it);
+        if (place) mapPhotos.push({ img: photo.image, w: photo.image.width, h: photo.image.height, index: place.index });
+        sceneItems.push({ kind: 'photo', photo, caption });
+      } else {
+        sceneItems.push({ kind: 'clip', clip: await ClipReader.open(it.file), caption, fit: it.fit });
+      }
     }
     if (hasEnd(day)) {
       sceneItems.push({ kind: 'end', info: day, contact: skipper.contactInDayFilms ? contactLine(skipper) : '' });
@@ -779,6 +830,12 @@ const mapStyleSelect = $<HTMLSelectElement>('map-style');
 function currentMapStyle(): MapStyle {
   return mapStyleOf(toernPanel.currentToern());
 }
+const mapPhotosBox = $<HTMLInputElement>('map-photos');
+mapPhotosBox.checked = mapPhotosOn();
+mapPhotosBox.addEventListener('change', () => {
+  localStorage.setItem(MAP_PHOTOS_KEY, mapPhotosBox.checked ? '1' : '0');
+  renderList();
+});
 mapStyleSelect.addEventListener('change', async () => {
   const s: MapStyle = mapStyleSelect.value === 'nacht' ? 'nacht' : 'seekarte';
   rememberMapStyle(s);

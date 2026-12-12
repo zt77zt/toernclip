@@ -26,6 +26,9 @@ export interface RouteData {
   movingSec?: number | null;
   /** Höchstgeschwindigkeit in Knoten (über 15 s gemittelt, gegen GPS-Ausreißer). Fehlt bei älteren Tagen. */
   maxKn?: number | null;
+  /** Zeit des ersten Punkts (ms) und Sekunden ab dort pro Punkt; fehlt ohne Zeiten und bei älteren Tagen. */
+  startMs?: number;
+  tSec?: number[];
 }
 
 /** Durchschnitt über die Fahrzeit (Liegezeiten nicht mitgezählt), in Knoten. */
@@ -229,6 +232,7 @@ export function buildRoute(day: GpxDay): RouteData {
 
   const t0 = day.points[0].t;
   const t1 = day.points[day.points.length - 1].t;
+  const timed = t0 !== null && shown.every((p) => p.t !== null);
   return {
     date: day.date,
     points: shown.map((p) => [Math.round(p.lon * 1e6) / 1e6, Math.round(p.lat * 1e6) / 1e6]),
@@ -236,6 +240,7 @@ export function buildRoute(day: GpxDay): RouteData {
     durationSec: t0 !== null && t1 !== null ? Math.max(0, (t1 - t0) / 1000) : null,
     nightSec: nightSeconds(day.points),
     ...speedStats(day.points),
+    ...(timed ? { startMs: t0, tSec: shown.map((p) => Math.round(((p.t as number) - t0) / 1000)) } : {}),
   };
 }
 
