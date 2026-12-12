@@ -116,6 +116,12 @@
         </div>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
         <button id="toern-render-btn" class="btn btn-primary">🎬 Gesamtfilm erstellen</button>
+        <div class="field">Sicherung
+          <button id="backup-btn" class="btn btn-secondary">💾 Törn sichern</button>
+          <label id="restore-label" class="btn btn-secondary" for="restore-input">📂 Sicherung laden</label>
+          <input id="restore-input" type="file" accept=".zip,application/zip" hidden />
+          <p id="backup-status" class="hint">Legt alle Tagesfilme dieses Törns als eine ZIP-Datei in den Download-Ordner. Am besten zusätzlich in Google Drive o. Ä. ablegen, dann gehen die Filme auch nicht verloren, wenn Chrome seine Daten löscht.</p>
+        </div>
         <button id="toern-delete" class="btn btn-secondary" hidden>🗑️ Diesen Törn löschen</button>
       </section>
 

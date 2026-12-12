@@ -16,6 +16,7 @@ import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, loadSkipper, saveSkipper, toernShareText, type SkipperSettings } from './skipper';
 import { requestPersistence, saveDay, type DayFilm } from './store/db';
 import { ToernPanel } from './ui/toernPanel';
+import { exportToern, importToern } from './store/backup';
 import { fitMusic } from './media/music';
 import { formatDateRangeDe } from './render/cards';
 
@@ -622,8 +623,52 @@ shareBtn.addEventListener('click', async () => {
 });
 downloadBtn.addEventListener('click', () => resultFile && downloadFile(resultFile));
 
+// ---- Sicherung eines Törns ----
+const backupBtn = $<HTMLButtonElement>('backup-btn');
+const restoreInput = $<HTMLInputElement>('restore-input');
+const restoreLabel = $('restore-label');
+const backupStatus = $('backup-status');
+
+backupBtn.addEventListener('click', async () => {
+  const toern = toernPanel.currentToern();
+  if (busy || !toern) return;
+  if (toernPanel.days().length === 0) {
+    backupStatus.textContent = 'Dieser Törn hat noch keine Tagesfilme, es gibt nichts zu sichern.';
+    return;
+  }
+  setBusy(true);
+  try {
+    const file = await exportToern(toern, (f) => (backupStatus.textContent = `Sicherung wird vorbereitet … ${Math.round(f * 100)} %`));
+    downloadFile(file);
+    backupStatus.textContent = `✅ ${file.name} (${(file.size / 1048576).toFixed(0)} MB) liegt im Download-Ordner. Am besten zusätzlich in Google Drive o. Ä. ablegen.`;
+  } catch (err) {
+    backupStatus.textContent = `Sichern fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    setBusy(false);
+  }
+});
+
+restoreInput.addEventListener('change', async () => {
+  const file = restoreInput.files?.[0];
+  restoreInput.value = '';
+  if (!file || busy) return;
+  setBusy(true);
+  try {
+    const r = await importToern(file, (f) => (backupStatus.textContent = `Sicherung wird geladen … ${Math.round(f * 100)} %`));
+    await toernPanel.select(r.toern.id);
+    backupStatus.textContent = `✅ ${r.days} ${r.days === 1 ? 'Tagesfilm' : 'Tagesfilme'} geladen in „${r.toern.name}“${r.merged ? ' (vorhandener Törn ergänzt, gleiche Tage ersetzt)' : ''}.`;
+  } catch (err) {
+    backupStatus.textContent = `Laden fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    setBusy(false);
+  }
+});
+
 function setBusy(b: boolean): void {
   busy = b;
+  backupBtn.disabled = b;
+  restoreInput.disabled = b;
+  restoreLabel.classList.toggle('disabled', b);
   renderList();
   fileInput.disabled = b;
   for (const el of Object.values(dayFields)) el.disabled = b;

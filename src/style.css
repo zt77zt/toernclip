@@ -38,7 +38,8 @@ main { padding: 12px; display: grid; gap: 14px; max-width: 640px; margin: 0 auto
 }
 .btn-primary { background: var(--accent); color: var(--accent-fg); }
 .btn-secondary { background: #24496d; color: var(--fg); }
-.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled, .btn.disabled { opacity: 0.4; cursor: default; }
+.btn.disabled { pointer-events: none; }
 .btn:active:not(:disabled) { transform: scale(0.98); }
 
 .photo-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }

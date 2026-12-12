@@ -12,6 +12,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Einstellungen „Skipper und Abspann“ (Name, Kontakt, PayPal.me, Dankeseite, Kontakthinweis in Tagesfilmen, standardmäßig aus)
 - Button „Neuer Tag“ (oben in Karte 1): leert Aufnahmen, Texte, Route und Ergebnis, Datum springt auf den Folgetag
 - GPX laden setzt Start und Ziel immer neu aus der Route
+- Sicherung: „Törn sichern“ legt den Törn als ZIP (toernclip.json + videos/*.mp4, unkomprimiert) in den Download-Ordner, „Sicherung laden“ holt ihn zurück (gleicher Törn wird ergänzt, gleiche Tage ersetzt)
 
 ## Schritt 5 – GPX-Route
 - GPX (Navionics, auch Archivexporte mit mehreren Tagen) wird auf dem Gerät gelesen; der Tag zum Datum wird automatisch gewählt

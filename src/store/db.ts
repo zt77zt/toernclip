@@ -70,6 +70,15 @@ export async function createToern(name: string): Promise<Toern> {
   return t;
 }
 
+export async function getToern(id: string): Promise<Toern | undefined> {
+  return tx<Toern | undefined>('toerns', 'readonly', (s) => s.get(id));
+}
+
+/** Törn mit vorhandener Kennung speichern (Sicherung laden). */
+export async function putToern(t: Toern): Promise<void> {
+  await tx('toerns', 'readwrite', (s) => s.put(t));
+}
+
 export async function renameToern(t: Toern, name: string): Promise<void> {
   await tx('toerns', 'readwrite', (s) => s.put({ ...t, name: name.trim() || t.name }));
 }

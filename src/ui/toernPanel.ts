@@ -133,6 +133,13 @@ export class ToernPanel {
     this.renderDays();
   }
 
+  /** Törn auswählen (z. B. nach dem Laden einer Sicherung). */
+  select(id: string): Promise<void> {
+    this.current = id;
+    localStorage.setItem(CURRENT_KEY, id);
+    return this.refresh();
+  }
+
   private setCurrent(id: string): void {
     this.current = id;
     localStorage.setItem(CURRENT_KEY, id);
