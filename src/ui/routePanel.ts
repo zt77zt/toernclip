@@ -44,15 +44,19 @@ export class RoutePanel {
     });
     els.daySelect.addEventListener('change', () => this.useDay(els.daySelect.value));
     els.dateBtn.addEventListener('click', () => this.route && this.setDate(this.route.date));
-    els.removeBtn.addEventListener('click', () => {
-      this.days = [];
-      this.route = null;
-      this.fileName = '';
-      localStorage.removeItem(KEY);
-      this.render();
-      this.onChange();
-    });
+    els.removeBtn.addEventListener('click', () => this.clear());
     this.render();
+  }
+
+  /** Route entfernen (✕ oder „Neuer Tag“). */
+  clear(): void {
+    this.days = [];
+    this.route = null;
+    this.fileName = '';
+    localStorage.removeItem(KEY);
+    this.els.error.hidden = true;
+    this.render();
+    this.onChange();
   }
 
   getRoute(): RouteData | null {

@@ -16,7 +16,10 @@
 
     <main>
       <section class="card">
-        <h2>1. Der Tag</h2>
+        <div class="card-head">
+          <h2>1. Der Tag</h2>
+          <button id="new-day-btn" class="btn btn-secondary small" type="button">🆕 Neuer Tag</button>
+        </div>
         <label class="field">Datum
           <input id="day-date" type="date" />
         </label>
@@ -88,6 +91,7 @@
           <input id="save-new-name" type="text" maxlength="60" placeholder="Name des neuen Törns, z. B. Kroatien 2026" hidden />
           <button id="save-btn" class="btn btn-primary">💾 Tagesfilm im Törn speichern</button>
           <p id="save-status" class="hint"></p>
+          <button id="next-day-btn" class="btn btn-secondary" hidden>➡️ Nächsten Tag beginnen</button>
         </div>
       </section>
 

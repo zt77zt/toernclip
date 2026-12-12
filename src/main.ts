@@ -125,31 +125,20 @@ const routePanel = new RoutePanel(
   (route) => void suggestPlaces(route),
 );
 
-/** Zuletzt automatisch eingetragene Namen: dürfen beim nächsten GPX-Tag ersetzt werden, eigene Eingaben nicht. */
-const autoFilled = { start: '', dest: '' };
-
-/** Start und Ziel aus der Route vorschlagen: nächster Ort der eingebauten Liste, nur für leere Felder. */
+/**
+ * Start und Ziel aus der Route setzen: nächster Ort der eingebauten Liste.
+ * Beim Laden einer GPX-Datei werden die Felder immer neu gesetzt (Tomeks Wunsch: alte Namen vom Vortag weg);
+ * liegt kein Ort in der Nähe, wird das Feld geleert.
+ */
 async function suggestPlaces(route: RouteData): Promise<void> {
   const first = route.points[0];
   const last = route.points[route.points.length - 1];
   try {
     const [s, z] = await Promise.all([nearestPlace(first[1], first[0]), nearestPlace(last[1], last[0])]);
-    let changed = false;
-    for (const [key, name] of [
-      ['start', s],
-      ['dest', z],
-    ] as const) {
-      const el = dayFields[key];
-      if (name && (el.value.trim() === '' || el.value === autoFilled[key])) {
-        el.value = name;
-        autoFilled[key] = name;
-        changed = true;
-      }
-    }
-    if (changed) {
-      localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
-      updateSummary();
-    }
+    dayFields.start.value = s ?? '';
+    dayFields.dest.value = z ?? '';
+    localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
+    updateSummary();
   } catch (err) {
     console.warn('Ortsvorschlag nicht möglich:', err);
   }
@@ -456,6 +445,8 @@ function showResult(blob: Blob, name: string, extra: string): void {
   saveBox.hidden = resultKind.kind !== 'day';
   saveStatus.textContent = '';
   saveBtn.disabled = false;
+  nextDayBtn.hidden = true;
+  if (resultKind.kind === 'day') resultSaved = false;
   resultCard.hidden = false;
   resultCard.scrollIntoView({ behavior: 'smooth' });
 }
@@ -464,6 +455,55 @@ function showSaved(d: DayFilm): void {
   resultKind = { kind: 'saved' };
   showResult(d.video, `toernclip-${d.date}.mp4`, [d.start, d.dest].filter(Boolean).join(' → '));
 }
+
+// ---- Neuer Tag: alles leeren, Datum auf den Folgetag ----
+let resultSaved = false;
+const nextDayBtn = $<HTMLButtonElement>('next-day-btn');
+
+function nextIso(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function hasDayInput(): boolean {
+  const d = readDay();
+  return items.length > 0 || Boolean(routePanel.getRoute()) || [d.start, d.dest, d.bay, d.dayText].some((x) => x.trim());
+}
+
+function startNewDay(ask: boolean): void {
+  if (busy) return;
+  if (ask && hasDayInput()) {
+    const unsaved = resultKind.kind === 'day' && !resultSaved;
+    const msg = unsaved
+      ? 'Der letzte Tagesfilm ist noch nicht im Törn gespeichert. Trotzdem neuen Tag beginnen? Fotos, Clips, Texte und Route werden geleert.'
+      : 'Neuen Tag beginnen? Fotos, Clips, Texte und Route werden geleert.';
+    if (!window.confirm(msg)) return;
+  }
+  for (const it of items) if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
+  items = [];
+  dayFields.date.value = nextIso(dayFields.date.value);
+  dayFields.start.value = '';
+  dayFields.dest.value = '';
+  dayFields.bay.value = '';
+  dayFields.dayText.value = '';
+  localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
+  routePanel.clear();
+  transitions.setDate(dayFields.date.value);
+  resultCard.hidden = true;
+  resultKind = { kind: 'saved' };
+  resultFile = null;
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = null;
+  resultVideo.removeAttribute('src');
+  hideError();
+  renderList();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+$('new-day-btn').addEventListener('click', () => startNewDay(true));
+nextDayBtn.addEventListener('click', () => startNewDay(false));
 
 saveBtn.addEventListener('click', async () => {
   if (resultKind.kind !== 'day' || !resultFile) return;
@@ -485,6 +525,8 @@ saveBtn.addEventListener('click', async () => {
       video: resultFile,
     });
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
+    resultSaved = true;
+    nextDayBtn.hidden = false;
     await toernPanel.refresh();
   } catch (err) {
     saveBtn.disabled = false;
