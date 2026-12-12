@@ -1,5 +1,5 @@
 import { fade, slideLeft, slideUp, zoom } from './classic';
-import { porthole, sail, wave } from './maritime';
+import { binoculars, compass, lighthouse, porthole, sail, wave } from './maritime';
 import type { TransitionDef } from './types';
 
 export type { TransitionDef, TransitionFn } from './types';
@@ -8,7 +8,18 @@ export type { TransitionDef, TransitionFn } from './types';
  * Alle Übergänge. Neuer Übergang: Funktion in classic.ts oder maritime.ts schreiben und hier eintragen,
  * danach bei Bedarf in STYLES einem Stil zuordnen.
  */
-export const TRANSITIONS: TransitionDef[] = [fade, slideLeft, slideUp, zoom, wave, sail, porthole];
+export const TRANSITIONS: TransitionDef[] = [
+  fade,
+  slideLeft,
+  slideUp,
+  zoom,
+  wave,
+  sail,
+  porthole,
+  binoculars,
+  lighthouse,
+  compass,
+];
 
 const byId = new Map(TRANSITIONS.map((t) => [t.id, t]));
 
@@ -29,9 +40,9 @@ export interface StyleDef {
 
 export const STYLES: StyleDef[] = [
   { id: 'mix', name: 'Gemischt', pool: Object.fromEntries(TRANSITIONS.map((t) => [t.id, 1])), speed: 1 },
-  { id: 'ruhig', name: 'Ruhig', pool: { fade: 3, zoom: 1, wave: 1 }, speed: 1.2 },
-  { id: 'maritim', name: 'Maritim', pool: { wave: 2, sail: 2, porthole: 2, fade: 1 }, speed: 1 },
-  { id: 'dynamisch', name: 'Dynamisch', pool: { 'slide-left': 2, 'slide-up': 2, zoom: 2, sail: 1, porthole: 1 }, speed: 0.75 },
+  { id: 'ruhig', name: 'Ruhig', pool: { fade: 3, zoom: 1, wave: 1, lighthouse: 1 }, speed: 1.2 },
+  { id: 'maritim', name: 'Maritim', pool: { wave: 2, sail: 2, porthole: 2, binoculars: 2, lighthouse: 2, compass: 2, fade: 1 }, speed: 1 },
+  { id: 'dynamisch', name: 'Dynamisch', pool: { 'slide-left': 2, 'slide-up': 2, zoom: 2, sail: 1, porthole: 1, compass: 1 }, speed: 0.75 },
 ];
 
 export function getStyle(id: string): StyleDef {
