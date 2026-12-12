@@ -371,3 +371,195 @@ export const compass: TransitionDef = {
     ctx.restore();
   },
 };
+
+/** Feste Pseudo-Zufallszahlen, damit jeder Durchlauf (und jedes Bild des Exports) gleich aussieht. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+interface Drop {
+  x: number;
+  y: number;
+  t0: number;
+  r: number;
+}
+const dropCache = new Map<string, { drops: Drop[]; specks: Drop[] }>();
+function sprayDrops(w: number, h: number) {
+  const key = `${w}x${h}`;
+  let d = dropCache.get(key);
+  if (!d) {
+    const rand = rng(7);
+    const cols = 6;
+    const rows = 10;
+    const cw = w / cols;
+    const ch = h / rows;
+    const drops: Drop[] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = (c + 0.5 + (rand() - 0.5) * 0.7) * cw;
+        const y = (r + 0.5 + (rand() - 0.5) * 0.7) * ch;
+        // Gischt steigt von unten auf: unten früher, mit etwas Zufall
+        drops.push({ x, y, t0: 0.42 * (y / h) * -1 + 0.42 + rand() * 0.16, r: Math.hypot(cw, ch) * (0.95 + rand() * 0.3) });
+      }
+    }
+    const specks: Drop[] = [];
+    for (let i = 0; i < 46; i++) specks.push({ x: rand() * w, y: h * (0.5 + rand() * 0.7), t0: rand() * 0.4, r: 4 + rand() * 9 });
+    d = { drops, specks };
+    dropCache.set(key, d);
+  }
+  return d;
+}
+
+/**
+ * Gischt: Bild B erscheint in vielen Wassertropfen, die von unten aufspritzen, wachsen und ineinanderlaufen.
+ */
+export const spray: TransitionDef = {
+  id: 'spray',
+  name: 'Gischt',
+  category: 'maritim',
+  duration: 1.2,
+  fn(ctx, a, b, p, w, h) {
+    const { drops, specks } = sprayDrops(w, h);
+    const grow = 0.48;
+    ctx.drawImage(a, 0, 0, w, h);
+    const area = new Path2D();
+    const rims: { x: number; y: number; r: number; k: number }[] = [];
+    for (const d of drops) {
+      const k = (p - d.t0) / grow;
+      if (k <= 0) continue;
+      const r = d.r * easeInOutCubic(Math.min(1, k));
+      area.moveTo(d.x + r, d.y);
+      area.arc(d.x, d.y, r, 0, Math.PI * 2);
+      if (k < 1) rims.push({ x: d.x, y: d.y, r, k });
+    }
+    ctx.save();
+    ctx.clip(area);
+    ctx.drawImage(b, 0, 0, w, h);
+    ctx.restore();
+    // zum Schluss sicher ganz auf B
+    const finish = smooth((p - 0.88) / 0.12);
+    if (finish > 0) {
+      ctx.globalAlpha = finish;
+      ctx.drawImage(b, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
+    // Schaumränder der wachsenden Tropfen
+    ctx.save();
+    for (const r of rims) {
+      if (r.k > 0.6) continue;
+      const f = 1 - r.k / 0.6;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.8 * f * f})`;
+      ctx.lineWidth = 2 + 6 * f;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Spritzer, die nach oben fliegen
+    for (const s of specks) {
+      const k = (p - s.t0) / 0.6;
+      if (k <= 0 || k >= 1) continue;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.85 * Math.sin(Math.PI * k)})`;
+      ctx.beginPath();
+      ctx.arc(s.x + Math.sin(k * 3 + s.x) * 30, s.y - k * h * 0.6, s.r * (1 - k * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  },
+};
+
+/** Zeichnet ein Bild in waagerechten Streifen, jeweils seitlich versetzt (Wasserverzerrung). */
+function drawWobbly(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasImageSource,
+  w: number,
+  h: number,
+  scale: number,
+  amp: number,
+  phase: number,
+): void {
+  const sw = w * scale;
+  const x0 = (w - sw) / 2;
+  const cy = h / 2;
+  if (amp < 0.5) {
+    ctx.drawImage(img, x0, cy - cy * scale, sw, h * scale);
+    return;
+  }
+  const strip = 12;
+  const pad = Math.ceil(amp) + 2;
+  for (let y = 0; y < h; y += strip) {
+    const off = amp * Math.sin(y / 70 + phase) + amp * 0.4 * Math.sin(y / 23 - phase * 1.7);
+    // etwas breiter zeichnen, damit an den Rändern keine Lücken entstehen
+    ctx.drawImage(img, 0, y, w, strip, x0 + off - pad, cy + (y - cy) * scale, sw + pad * 2, strip * scale + 1);
+  }
+}
+
+const bubbleCache = new Map<string, Drop[]>();
+
+/**
+ * Eintauchen: Bild A taucht mit Wasserverzerrung und Blaufärbung ab (die Kamera sinkt hinein),
+ * Luftblasen steigen auf, und Bild B taucht aus dem Blau wieder klar auf.
+ */
+export const dive: TransitionDef = {
+  id: 'dive',
+  name: 'Eintauchen',
+  category: 'maritim',
+  duration: 1.4,
+  fn(ctx, a, b, p, w, h) {
+    const phase = p * 9;
+    // Tiefe 0..1..0: schnell abtauchen, gegen Ende wieder klar
+    const depth = p < 0.5 ? smooth(p / 0.5) : 1 - smooth((p - 0.5) / 0.4);
+    const mixB = smooth((p - 0.38) / 0.26);
+
+    ctx.fillStyle = '#06324f';
+    ctx.fillRect(0, 0, w, h);
+    if (mixB < 1) {
+      ctx.globalAlpha = 1 - mixB;
+      drawWobbly(ctx, a, w, h, 1 + 0.18 * easeInOutCubic(clamp01(p / 0.6)), 26 * depth, phase);
+    }
+    if (mixB > 0) {
+      ctx.globalAlpha = mixB;
+      drawWobbly(ctx, b, w, h, 1 + 0.14 * (1 - easeInOutCubic(clamp01((p - 0.4) / 0.6))), 26 * depth, phase + 2);
+    }
+    ctx.globalAlpha = 1;
+
+    // Wasserfarbe: oben heller, unten dunkler
+    if (depth > 0.01) {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, `rgba(40, 140, 190, ${0.45 * depth})`);
+      g.addColorStop(1, `rgba(3, 30, 60, ${0.7 * depth})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Luftblasen
+    const key = `${w}x${h}`;
+    let bubbles = bubbleCache.get(key);
+    if (!bubbles) {
+      const rand = rng(11);
+      bubbles = Array.from({ length: 34 }, () => ({ x: rand() * w, y: h * (0.4 + rand() * 0.8), t0: rand() * 0.45, r: 8 + rand() * 26 }));
+      bubbleCache.set(key, bubbles);
+    }
+    ctx.save();
+    for (const bb of bubbles) {
+      const k = (p - bb.t0) / 0.55;
+      if (k <= 0 || k >= 1) continue;
+      const x = bb.x + Math.sin(k * 6 + bb.x) * 20;
+      const y = bb.y - k * h * 0.75;
+      const al = Math.sin(Math.PI * k);
+      ctx.strokeStyle = `rgba(220, 245, 255, ${0.8 * al})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, bb.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.6 * al})`;
+      ctx.beginPath();
+      ctx.arc(x - bb.r * 0.35, y - bb.r * 0.35, bb.r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  },
+};
