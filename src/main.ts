@@ -445,7 +445,6 @@ function showResult(blob: Blob, name: string, extra: string): void {
   saveBox.hidden = resultKind.kind !== 'day';
   saveStatus.textContent = '';
   saveBtn.disabled = false;
-  nextDayBtn.hidden = true;
   if (resultKind.kind === 'day') resultSaved = false;
   resultCard.hidden = false;
   resultCard.scrollIntoView({ behavior: 'smooth' });
@@ -458,7 +457,6 @@ function showSaved(d: DayFilm): void {
 
 // ---- Neuer Tag: alles leeren, Datum auf den Folgetag ----
 let resultSaved = false;
-const nextDayBtn = $<HTMLButtonElement>('next-day-btn');
 
 function nextIso(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -467,20 +465,11 @@ function nextIso(iso: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function hasDayInput(): boolean {
-  const d = readDay();
-  return items.length > 0 || Boolean(routePanel.getRoute()) || [d.start, d.dest, d.bay, d.dayText].some((x) => x.trim());
-}
-
-function startNewDay(ask: boolean): void {
+/** Nur nachfragen, wenn ein fertiger Tagesfilm noch nicht im Törn gespeichert ist. */
+function startNewDay(): void {
   if (busy) return;
-  if (ask && hasDayInput()) {
-    const unsaved = resultKind.kind === 'day' && !resultSaved;
-    const msg = unsaved
-      ? 'Der letzte Tagesfilm ist noch nicht im Törn gespeichert. Trotzdem neuen Tag beginnen? Fotos, Clips, Texte und Route werden geleert.'
-      : 'Neuen Tag beginnen? Fotos, Clips, Texte und Route werden geleert.';
-    if (!window.confirm(msg)) return;
-  }
+  const unsaved = !resultCard.hidden && resultKind.kind === 'day' && !resultSaved;
+  if (unsaved && !window.confirm('Der Tagesfilm ist noch nicht im Törn gespeichert. Trotzdem neuen Tag beginnen?')) return;
   for (const it of items) if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
   items = [];
   dayFields.date.value = nextIso(dayFields.date.value);
@@ -502,8 +491,7 @@ function startNewDay(ask: boolean): void {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-$('new-day-btn').addEventListener('click', () => startNewDay(true));
-nextDayBtn.addEventListener('click', () => startNewDay(false));
+$('new-day-btn').addEventListener('click', startNewDay);
 
 saveBtn.addEventListener('click', async () => {
   if (resultKind.kind !== 'day' || !resultFile) return;
@@ -526,7 +514,6 @@ saveBtn.addEventListener('click', async () => {
     });
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
     resultSaved = true;
-    nextDayBtn.hidden = false;
     await toernPanel.refresh();
   } catch (err) {
     saveBtn.disabled = false;

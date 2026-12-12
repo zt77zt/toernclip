@@ -10,7 +10,7 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - Optional Dankeschön-Abspann mit QR-Code zur Dankeseite `danke/index.html` (paypal.me, Kontakt); Link auch im Teilen-Text
 - Großer Film wird direkt in den privaten Gerätespeicher (OPFS) geschrieben, nicht in den Arbeitsspeicher
 - Einstellungen „Skipper und Abspann“ (Name, Kontakt, PayPal.me, Dankeseite, Kontakthinweis in Tagesfilmen, standardmäßig aus)
-- Button „Neuer Tag“ (oben in Karte 1) und „Nächsten Tag beginnen“ nach dem Speichern: leert Aufnahmen, Texte, Route und Ergebnis, Datum springt auf den Folgetag
+- Button „Neuer Tag“ (oben in Karte 1): leert Aufnahmen, Texte, Route und Ergebnis, Datum springt auf den Folgetag
 - GPX laden setzt Start und Ziel immer neu aus der Route
 
 ## Schritt 5 – GPX-Route
