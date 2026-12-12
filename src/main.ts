@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { FILL_MAX_ASPECT, MAX_ITEMS, VIDEO } from './config';
 import { CLIP_FITS, type ClipFit } from './render/drawClip';
 import { AiPanel } from './ui/aiPanel';
+import { AiToernPanel } from './ui/aiToernPanel';
 import { ClipReader, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
@@ -23,7 +24,7 @@ import { CertPanel } from './ui/certPanel';
 import { CrewPanel } from './ui/crewPanel';
 import { exportToern, importToern } from './store/backup';
 import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor, type FilmLangs, type Lang } from './i18n';
-import { putToern } from './store/db';
+import { putToern, renameToern } from './store/db';
 import type { BoatKind } from './render/boat';
 import { fitMusic } from './media/music';
 
@@ -208,6 +209,7 @@ let items: Item[] = [];
 let nextId = 1;
 let busy = false;
 let aiPanel: AiPanel | null = null;
+let aiToernPanel: AiToernPanel | null = null;
 let resultFile: File | null = null;
 let resultUrl: string | null = null;
 let abort: AbortController | null = null;
@@ -379,6 +381,7 @@ function sequenceNames(): string[] {
 }
 
 function updateSummary(): void {
+  aiPanel?.refresh();
   const names = items.length ? sequenceNames() : [];
   transitions.setCutLabels(names.slice(1).map((n, i) => `${names[i]} → ${n}`));
   const n = items.length;
@@ -565,6 +568,9 @@ saveBtn.addEventListener('click', async () => {
       durationSec: rk.durationSec,
       sizeBytes: resultFile.size,
       video: resultFile,
+      dayText: rk.day.dayText.trim(),
+      captions: items.map((it) => it.caption.trim()),
+      keywords: (localStorage.getItem('toernclip.ai.keywords') ?? '').trim(),
     });
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
     resultSaved = true;
@@ -754,6 +760,7 @@ toernPanel.onCurrent = (t) => {
   certPanel.set(t, toernPanel.days(), currentLangs().primary);
   certPanel.setCrew(crewPanel.members());
   aiPanel?.refresh();
+  aiToernPanel?.refresh();
 };
 showLangs();
 
@@ -812,6 +819,7 @@ function setBusy(b: boolean): void {
   certPanel.setDisabled(b);
   crewToggle.disabled = b;
   aiPanel?.refresh();
+  aiToernPanel?.refresh();
 }
 
 function setProgress(fraction: number, text: string): void {
@@ -850,6 +858,25 @@ aiPanel = new AiPanel({
   room: () => MAX_ITEMS - items.length,
   addPhotos: addFiles,
 });
+
+aiToernPanel = new AiToernPanel({
+  toern: () => toernPanel.currentToern(),
+  days: () => toernPanel.days(),
+  skipperName: () => skipper.name.trim() || 'Skipper',
+  thanksLine: (lang) =>
+    skipper.thanksInToernFilm && skipper.thanksUrl.trim()
+      ? new FilmText({ primary: lang, second: null }).t('shareThanks', thanksUrlFor(skipper.thanksUrl, lang))[0]
+      : '',
+  defaultLang: () => currentLangs().primary,
+  rename: async (name) => {
+    const t = toernPanel.currentToern();
+    if (!t) return;
+    await renameToern(t, name);
+    await toernPanel.refresh();
+  },
+  busy: () => busy,
+});
+window.addEventListener('toernclip-ai', () => aiToernPanel?.refresh());
 
 transitions.setDate(dayFields.date.value);
 routePanel.dateChanged();

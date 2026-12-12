@@ -43,6 +43,7 @@ export class AiPanel {
   private readonly status = $<HTMLElement>('ai-status');
   private readonly variantsBox = $<HTMLElement>('ai-variants');
   private readonly undoBtn = $<HTMLButtonElement>('ai-undo');
+  private readonly factBtn = $<HTMLButtonElement>('ai-fact');
   private readonly keyInput = $<HTMLInputElement>('ai-key');
   private readonly testBtn = $<HTMLButtonElement>('ai-test');
   private readonly clearBtn = $<HTMLButtonElement>('ai-key-clear');
@@ -78,6 +79,7 @@ export class AiPanel {
       saveAiSettings(s);
       this.settingsStatus.textContent = s.key ? 'Gespeichert. Tippe auf „Verbindung testen“.' : '';
       this.refresh();
+      window.dispatchEvent(new Event('toernclip-ai'));
     };
     this.clearBtn.onclick = () => {
       const s = loadAiSettings();
@@ -86,10 +88,12 @@ export class AiPanel {
       this.keyInput.value = '';
       this.settingsStatus.textContent = 'Schlüssel gelöscht. Der KI-Helfer ist aus.';
       this.refresh();
+      window.dispatchEvent(new Event('toernclip-ai'));
     };
     this.testBtn.onclick = () => void this.test();
     this.suggestBtn.onclick = () => void this.suggest();
     this.translateBtn.onclick = () => void this.translate();
+    this.factBtn.onclick = () => void this.fact();
     this.undoBtn.onclick = () => this.doUndo();
     this.pickInput.onchange = () => {
       const files = Array.from(this.pickInput.files ?? []).filter((f) => f.type.startsWith('image/') || f.type === '');
@@ -127,6 +131,8 @@ export class AiPanel {
     this.pickApply.disabled = busy;
     this.translateBtn.hidden = !this.host.langs().second;
     this.translateBtn.disabled = busy || offline;
+    const d = this.host.day();
+    this.factBtn.disabled = busy || offline || !(d.bay.trim() || d.dest.trim());
     if (offline && on && !this.working) this.show('Offline: Der KI-Helfer braucht Internet, alles andere geht weiter.');
     const s = loadAiSettings();
     const id = this.host.toernId();
@@ -355,6 +361,35 @@ export class AiPanel {
     this.undo = null;
     this.undoBtn.hidden = true;
     this.show('Rückgängig gemacht.');
+  }
+
+  private async fact(): Promise<void> {
+    await this.run('💡 Kurzinfo wird gesucht …', async () => {
+      const d = this.host.day();
+      const place = d.bay.trim() || d.dest.trim();
+      const { fact, sure, costUsd } = await (await texts()).placeFact(place, d.dest.trim(), this.host.langs(), this.host.toernId());
+      const box = document.createElement('div');
+      box.className = 'ai-variant';
+      const h = document.createElement('div');
+      h.className = 'ai-variant-head';
+      h.textContent = sure ? `💡 Kurzinfo zu ${place} (bitte prüfen)` : `💡 Allgemeine Info, ${place} kennt die KI nicht sicher`;
+      const p = document.createElement('p');
+      p.className = 'ai-variant-text';
+      p.textContent = fact;
+      const b = document.createElement('button');
+      b.className = 'btn btn-secondary small';
+      b.type = 'button';
+      b.textContent = '➕ An den Tagestext anhängen';
+      b.onclick = () => {
+        this.remember();
+        const cur = this.host.day().dayText.trim();
+        this.host.setDayText((cur ? `${cur} ${fact}` : fact).slice(0, 400));
+        this.show('Angehängt. Der Tagestext darf höchstens 400 Zeichen haben.');
+      };
+      box.append(h, p, b);
+      this.variantsBox.replaceChildren(box);
+      return `Kurzinfo (Kosten ${formatCost(costUsd)}). Die KI kann sich bei Fakten irren, bitte vor dem Übernehmen prüfen.`;
+    });
   }
 
   private async translate(): Promise<void> {

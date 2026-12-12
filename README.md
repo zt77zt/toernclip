@@ -10,6 +10,9 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 - 7a: Schlüssel, Verbindungstest, Kostenanzeige gesamt und pro Törn (`src/ai/haiku.ts`)
 - 7b: drei Vorschläge für Tagestext und Bildunterschriften aus Stichworten, verkleinerten Fotos (max. 768 px) und Routenzahlen, Ton locker/poetisch/knapp; Übersetzen in die zweite Filmsprache im Format „A / B“; Übernehmen und Rückgängig (`src/ai/dayTexts.ts`, `src/ui/aiPanel.ts`)
 - 7c: Fotoauswahl: bis zu 30 Fotos laden (512 px an Haiku), Vorschlag mit Reihenfolge und Grund, antippen zum Ändern, Übernehmen fügt sie dem Tag hinzu (max. 10 Aufnahmen)
+- 7d/7f im Törn (`src/ai/toernTexts.ts`, `src/ui/aiToernPanel.ts`): WhatsApp-Nachricht an die Crew (Dankeschön-Link hängt die App selbst an), Törnbericht als Text oder HTML mit Etappentabelle aus den echten Daten, Instagram/Facebook-Text mit Hashtags, fünf Titel (als Törnname übernehmbar); Sprache DE/PL/EN wählbar; Crew nur mit Vornamen
+- 7f im Tag: Kurzinfo zur Bucht („Wusstest du?“, immer zum Prüfen), an den Tagestext anhängbar
+- Tagesfilme speichern jetzt auch Tagestext, Bildunterschriften und Stichworte (für Bericht und Logbuch)
 - Gesendet werden nie Videos, GPX-Punkte, Unterschrift oder Lizenz
 
 ## Stand: Schritt 6 – Gesamtfilm

@@ -18,6 +18,10 @@ export interface DayFilm {
   sizeBytes: number;
   createdAt: number;
   video: Blob;
+  /** Eigene Texte des Tages (für Törnbericht und Logbuch), fehlen bei älteren Tagen */
+  dayText?: string;
+  captions?: string[];
+  keywords?: string;
 }
 
 export interface Toern {

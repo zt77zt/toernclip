@@ -78,6 +78,7 @@
         </div>
         <button id="ai-suggest" class="btn btn-primary" type="button">✨ Texte vorschlagen</button>
         <button id="ai-translate" class="btn btn-secondary" type="button" hidden>🌐 Texte in die zweite Sprache übersetzen</button>
+        <button id="ai-fact" class="btn btn-secondary" type="button">💡 Kurzinfo zur Bucht</button>
         <p id="ai-status" class="hint" hidden></p>
         <div id="ai-variants" class="ai-variants"></div>
         <button id="ai-undo" class="btn btn-secondary" type="button" hidden>↩️ Rückgängig</button>
@@ -198,6 +199,29 @@
             <button id="c-share" class="btn btn-secondary">📤 Teilen</button>
             <button id="c-download" class="btn btn-secondary">⬇️ Speichern</button>
           </div>
+        </details>
+        <details class="sub-card" id="ait-box" hidden>
+          <summary>✨ KI-Texte zum Törn</summary>
+          <p class="hint">Schreibt aus den gespeicherten Tagen, ihren Texten und Routen. Die Crew erscheint nur mit Vornamen.</p>
+          <label class="field">Sprache
+            <select id="ait-lang" class="wide-select">
+              <option value="de">Deutsch</option>
+              <option value="pl">Polski</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <button id="ait-whatsapp" class="btn btn-secondary" type="button">💬 WhatsApp-Nachricht an die Crew</button>
+          <button id="ait-blog" class="btn btn-secondary" type="button">📝 Törnbericht für den Blog</button>
+          <button id="ait-social" class="btn btn-secondary" type="button">📱 Text für Instagram und Facebook</button>
+          <button id="ait-titles" class="btn btn-secondary" type="button">🏷️ Titel für den Gesamtfilm vorschlagen</button>
+          <p id="ait-status" class="hint" hidden></p>
+          <div id="ait-title-list" class="ai-variants"></div>
+          <textarea id="ait-out" rows="10" hidden></textarea>
+          <div id="ait-actions" class="lang-row" hidden>
+            <button id="ait-copy" class="btn btn-secondary small" type="button">📋 Kopieren</button>
+            <button id="ait-share" class="btn btn-secondary small" type="button">📤 Teilen</button>
+          </div>
+          <button id="ait-html" class="btn btn-secondary small" type="button" hidden>⬇️ Als HTML für den Blog speichern</button>
         </details>
         <button id="toern-delete" class="btn btn-secondary" hidden>🗑️ Diesen Törn löschen</button>
       </section>

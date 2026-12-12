@@ -196,3 +196,25 @@ export async function pickPhotos(
   }
   return { picks, costUsd };
 }
+
+/** Ein kurzer „Wusstest du?“-Satz zu Bucht oder Ziel. Kann falsch sein, daher immer zum Prüfen. */
+export async function placeFact(
+  place: string,
+  near: string,
+  langs: FilmLangs,
+  toernId: string | null = null,
+): Promise<{ fact: string; sure: boolean; costUsd: number }> {
+  const { data, costUsd } = await ask({
+    system: SYSTEM_BASE,
+    content: [
+      `Ort: ${place}` + (near && near !== place ? ` (in der Nähe von ${near})` : ''),
+      `Schreibe einen kurzen, interessanten „Wusstest du?“-Satz zu diesem Ankerplatz, dieser Bucht oder diesem Hafen, ` +
+        `zum Beispiel zu Geschichte, Natur oder einer Besonderheit. ${langRule(langs, 160)} ` +
+        `Nur Dinge, bei denen du dir sicher bist. sure = false, wenn du den Ort nicht sicher kennst; dann schreibe einen allgemeinen Satz zur Region.`,
+    ],
+    schema: z.object({ fact: z.string(), sure: z.boolean() }),
+    maxTokens: 3000,
+    toernId,
+  });
+  return { fact: clip(data.fact.trim(), 330), sure: data.sure, costUsd };
+}

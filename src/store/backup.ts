@@ -61,7 +61,7 @@ function dosDateTime(ms: number): { time: number; date: number } {
   };
 }
 
-function safeName(s: string): string {
+export function safeName(s: string): string {
   return (
     s
       .normalize('NFKD')
