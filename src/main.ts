@@ -16,6 +16,7 @@ import { TRANSITIONS } from './transitions';
 import { RoutePanel } from './ui/routePanel';
 import { DRAW_SEC, mapStyleOf, prepareRouteMap, rememberMapStyle, ROUTE_SEC, type MapPhoto, type MapStyle } from './render/routeCard';
 import { readPhotoMeta, type PhotoMeta } from './media/exif';
+import { MilesPanel } from './ui/milesPanel';
 import { clearInbox, dropFromInbox, isGpxFile, readInbox } from './share-inbox';
 import { MAP_PHOTOS_KEY, mapPhotosOn, placePhoto, routeExtraSec, type PhotoPlace } from './route/photoPlace';
 import { nearestPlace } from './route/places';
@@ -676,6 +677,7 @@ saveBtn.addEventListener('click', async () => {
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Unten unter „6. Törn und Gesamtfilm“ zu finden.`;
     resultSaved = true;
     await toernPanel.refresh();
+    void milesPanel.refresh();
   } catch (err) {
     saveBtn.disabled = false;
     saveStatus.textContent = `Speichern fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`;
@@ -1052,6 +1054,9 @@ window.addEventListener('toernclip-ai', () => aiToernPanel?.refresh());
 transitions.setDate(dayFields.date.value);
 routePanel.dateChanged();
 renderList();
+
+// ---- Meilenkonto ----
+const milesPanel = new MilesPanel({ skipper: () => skipper, defaultLang: () => currentLangs().primary });
 
 // ---- Teilen aus der Galerie (Web Share Target) ----
 const shareNote = $('share-note');

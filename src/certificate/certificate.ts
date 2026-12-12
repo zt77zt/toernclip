@@ -438,7 +438,7 @@ export async function makeCertificate(data: CertData): Promise<File> {
   return new File([pdf], `${t.file}-${safe(data.crewName) || 'Crew'}-${safe(data.toernName) || 'Toern'}.pdf`, { type: 'application/pdf' });
 }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);

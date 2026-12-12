@@ -159,3 +159,12 @@ details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min
 .weather-row { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 10px; }
 .weather-row select { display: block; width: 100%; margin-top: 6px; min-height: 52px; border-radius: 12px; border: 1px solid #2c5378; background: #0e2740; color: var(--fg); font: inherit; font-size: 1rem; padding: 0 8px; }
 .share-note { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #12385a; color: var(--fg); font-size: 0.95rem; }
+#miles-card > summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min-height: 32px; }
+.miles-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 6px; }
+.miles-sum div { background: #12304d; border-radius: 12px; padding: 10px 12px; }
+.miles-sum b { display: block; font-size: 1.45rem; }
+.miles-sum span { color: var(--muted, #a9bdd0); font-size: 0.85rem; }
+.miles-list { list-style: none; padding: 0; margin: 10px 0; }
+.miles-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 0; border-bottom: 1px solid #2c5378; }
+.miles-list li .nm { font-weight: 700; text-align: right; }
+.miles-list li .when { grid-column: 1 / -1; color: var(--muted, #a9bdd0); font-size: 0.85rem; }

@@ -284,6 +284,31 @@
         <button id="toern-delete" class="btn btn-secondary" hidden>🗑️ Diesen Törn löschen</button>
       </section>
 
+      <details class="card" id="miles-card">
+        <summary>📊 Meilenkonto (alle Törns)</summary>
+        <div id="mi-sum" class="miles-sum"></div>
+        <label class="field">Jahr
+          <select id="mi-year" class="wide-select"></select>
+        </label>
+        <ol id="mi-list" class="miles-list"></ol>
+        <label class="field">Übertrag aus früheren Törns (sm, optional)
+          <input id="mi-carry" type="number" min="0" step="1" inputmode="numeric" placeholder="z. B. 1200" />
+        </label>
+        <p class="hint">Meilen von Törns vor Törnclip. Zählt nur bei „Alle Jahre“ mit.</p>
+        <div class="lang-row">
+          <label class="field">Sprache
+            <select id="mi-lang"><option value="de">Deutsch</option><option value="pl">Polski</option><option value="en">English</option></select>
+          </label>
+          <label class="field">Ort<input id="mi-place" type="text" maxlength="60" placeholder="z. B. Berlin" /></label>
+        </div>
+        <button id="mi-btn" class="btn btn-secondary" type="button">📄 Meilenkonto als PDF</button>
+        <p id="mi-err" class="error" hidden></p>
+        <div id="mi-pdf" class="lang-row" hidden>
+          <button id="mi-share" class="btn btn-primary small" type="button">📤 Teilen</button>
+          <button id="mi-download" class="btn btn-secondary small" type="button">⬇️ Speichern</button>
+        </div>
+      </details>
+
       <details class="card" id="skipper-card">
         <summary>⚙️ Skipper, Abspann und Meilennachweis</summary>
         <label class="field">Name<input id="sk-name" type="text" maxlength="40" /></label>
