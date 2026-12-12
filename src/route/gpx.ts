@@ -22,6 +22,15 @@ export interface RouteData {
   durationSec: number | null;
   /** Davon zwischen Sonnenuntergang und Sonnenaufgang (Sekunden). Fehlt bei älteren Tagen. */
   nightSec?: number | null;
+  /** Fahrzeit ohne Liegezeiten (Sekunden mit mehr als 1 kn). Fehlt bei älteren Tagen. */
+  movingSec?: number | null;
+  /** Höchstgeschwindigkeit in Knoten (über 15 s gemittelt, gegen GPS-Ausreißer). Fehlt bei älteren Tagen. */
+  maxKn?: number | null;
+}
+
+/** Durchschnitt über die Fahrzeit (Liegezeiten nicht mitgezählt), in Knoten. */
+export function avgKn(r: RouteData): number | null {
+  return r.movingSec && r.movingSec > 60 ? r.distanceNm / (r.movingSec / 3600) : null;
 }
 
 /** Sonnenhöhe in Grad (vereinfachte Formel, auf etwa 1° genau). */
@@ -57,6 +66,36 @@ function nightSeconds(points: GeoPoint[]): number | null {
     last = p;
   }
   return night;
+}
+
+/**
+ * Fahrzeit (Abschnitte ab 30 s, schneller als 1 kn) und Höchstgeschwindigkeit (Abschnitte ab 15 s),
+ * damit GPS-Zittern im Hafen weder als Fahrt noch als Spitze zählt.
+ */
+function speedStats(points: GeoPoint[]): { movingSec: number | null; maxKn: number | null } {
+  const timed = points.filter((p) => p.t !== null);
+  if (timed.length < 2) return { movingSec: null, maxKn: null };
+  /** Geht die Punkte in Abschnitten von mindestens minSec durch (Lücken über 30 min zählen nicht). */
+  const walk = (minSec: number, f: (kn: number, dt: number) => void) => {
+    let last = timed[0];
+    for (let i = 1; i < timed.length; i++) {
+      const p = timed[i];
+      const dt = (p.t! - last.t!) / 1000;
+      if (dt < minSec && i < timed.length - 1) continue;
+      if (dt > 0 && dt <= 1800) f(distanceM(last, p) / NM / (dt / 3600), dt);
+      last = p;
+    }
+  };
+  let moving = 0;
+  walk(30, (kn, dt) => {
+    if (kn > 1) moving += dt;
+  });
+  let max = 0;
+  // über 40 kn ist für ein Segelboot ein Messfehler
+  walk(15, (kn, dt) => {
+    if (kn < 40 && dt >= 10) max = Math.max(max, kn);
+  });
+  return { movingSec: moving, maxKn: max > 0 ? max : null };
 }
 
 function localDate(ms: number): string {
@@ -196,6 +235,7 @@ export function buildRoute(day: GpxDay): RouteData {
     distanceNm: dist / NM,
     durationSec: t0 !== null && t1 !== null ? Math.max(0, (t1 - t0) / 1000) : null,
     nightSec: nightSeconds(day.points),
+    ...speedStats(day.points),
   };
 }
 
@@ -206,6 +246,9 @@ export function mergeRoutes(routes: RouteData[]): { route: RouteData; dayEnds: n
   let dist = 0;
   let dur = 0;
   let hasDur = false;
+  let moving = 0;
+  let max = 0;
+  let allSpeeds = true;
   for (const r of routes) {
     if (r.points.length < 2) continue;
     points.push(...r.points);
@@ -215,9 +258,20 @@ export function mergeRoutes(routes: RouteData[]): { route: RouteData; dayEnds: n
       dur += r.durationSec;
       hasDur = true;
     }
+    // Durchschnitt nur, wenn jeder Tag eine Fahrzeit hat, sonst wäre er verfälscht
+    if (r.movingSec == null) allSpeeds = false;
+    else moving += r.movingSec;
+    if (r.maxKn != null) max = Math.max(max, r.maxKn);
   }
   return {
-    route: { date: routes[0]?.date ?? '', points, distanceNm: dist, durationSec: hasDur ? dur : null },
+    route: {
+      date: routes[0]?.date ?? '',
+      points,
+      distanceNm: dist,
+      durationSec: hasDur ? dur : null,
+      movingSec: allSpeeds ? moving : null,
+      maxKn: max > 0 ? max : null,
+    },
     dayEnds,
   };
 }

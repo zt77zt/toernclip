@@ -28,6 +28,8 @@ const STR = {
     qr: 'Dem Skipper ein Dankeschön geben',
     map: 'Karte: © OpenStreetMap-Mitwirkende',
     nm: 'sm',
+    avg: 'Ø',
+    max: 'max.',
     shareTitle: (t: string) => `${t} – unser Törnfilm ⛵`,
     shareThanks: (url: string) => `Danke für den Törn! Wer dem Skipper ein Dankeschön geben mag: ${url}`,
   },
@@ -43,6 +45,8 @@ const STR = {
     qr: 'Podziękuj skipperowi',
     map: 'Mapa: © współtwórcy OpenStreetMap',
     nm: 'Mm',
+    avg: 'śr.',
+    max: 'maks.',
     shareTitle: (t: string) => `${t} – nasz film z rejsu ⛵`,
     shareThanks: (url: string) => `Dziękuję za rejs! Kto chce podziękować skipperowi: ${url}`,
   },
@@ -58,6 +62,8 @@ const STR = {
     qr: 'Say thank you to the skipper',
     map: 'Map: © OpenStreetMap contributors',
     nm: 'nm',
+    avg: 'avg.',
+    max: 'max.',
     shareTitle: (t: string) => `${t} – our sailing film ⛵`,
     shareThanks: (url: string) => `Thanks for sailing with me! If you'd like to thank the skipper: ${url}`,
   },
@@ -128,6 +134,16 @@ export class FilmText {
   nm(n: number): string {
     const l = this.langs.primary;
     return `${n.toLocaleString(LOCALE[l], { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${STR[l].nm}`;
+  }
+
+  /** „Ø 4,8 kn · max. 7,2 kn“ in der Hauptsprache; leer ohne Werte. */
+  speeds(avg: number | null, max: number | null): string {
+    const l = this.langs.primary;
+    const f = (n: number) => `${n.toLocaleString(LOCALE[l], { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kn`;
+    const out: string[] = [];
+    if (avg !== null) out.push(`${STR[l].avg} ${f(avg)}`);
+    if (max !== null) out.push(`${STR[l].max} ${f(max)}`);
+    return out.join('  ·  ');
   }
 
   /** Eigener Text: zweisprachig an „/“ getrennt (nur im zweisprachigen Modus). */

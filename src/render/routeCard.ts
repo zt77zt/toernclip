@@ -1,5 +1,5 @@
 import { VIDEO } from '../config';
-import { formatDurationHm, type RouteData } from '../route/gpx';
+import { avgKn, formatDurationHm, type RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
 import { drawBoatSide, drawBoatTop, type BoatKind, type BoatView } from './boat';
 import { landTiles } from '../route/land';
@@ -390,6 +390,12 @@ export function drawRouteCard(
       ctx.fillStyle = MUTED;
       ctx.fillText(line, W / 2, y + 116 + i * 56);
     });
+    const speeds = ft.speeds(avgKn(route), route.maxKn ?? null);
+    if (speeds) {
+      ctx.font = font(600, 44);
+      ctx.fillStyle = ACCENT;
+      ctx.fillText(speeds, W / 2, y + 116 + sub.length * 56 + 12);
+    }
     ctx.restore();
   }
 
