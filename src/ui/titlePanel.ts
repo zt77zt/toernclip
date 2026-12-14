@@ -143,7 +143,7 @@ export class TitlePanel {
     this.undoBtn.hidden = true;
 
     for (const m of TITLE_MOODS) {
-      const b = this.chip(`<span class="tl-sw tl-sw-${m.id}"></span>${m.label}`, () => this.setStyle({ mood: m.id }));
+      const b = this.chip(`<span class="tl-sw tl-sw-${m.id}"></span>${m.label.replace('Sonnenuntergang', 'Sonnen&shy;untergang')}`, () => this.setStyle({ mood: m.id }));
       b.dataset.v = m.id;
       this.moodBox.append(b);
     }

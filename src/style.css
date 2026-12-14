@@ -23,8 +23,8 @@ body {
 .top h1 { margin: 0; font-size: 1.5rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toern-chip { margin-left: auto; max-width: 55%; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #2c5378; background: #17395b; color: var(--fg); font: inherit; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .sub { margin: 4px 0 0; color: var(--muted); }
-main { padding: 12px; display: grid; gap: 14px; max-width: 640px; margin: 0 auto; }
-.view, .view-home { display: grid; gap: 14px; min-width: 0; }
+main { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 640px; margin: 0 auto; }
+.view, .view-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 
 /* Leiste unten */
@@ -373,11 +373,11 @@ body.so-open { overflow: hidden; }
 .tl-pic.tl-txt.on { border: 3px solid var(--accent); }
 .tl-badge { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.6); border-radius: 6px; padding: 1px 6px; font-size: 0.7rem; }
 .tl-pic-wait { color: var(--muted); font-size: 1.4rem; }
-.tl-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.tl-chips3 { grid-template-columns: repeat(3, 1fr); }
+.tl-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tl-chips3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tl-chip { min-height: 56px; border-radius: 14px; border: 2px solid #2c5378; background: #17395b; color: var(--fg); font: inherit; font-weight: 700;
-  font-size: 0.98rem; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 12px; cursor: pointer; text-align: left;
-  -webkit-tap-highlight-color: transparent; }
+  font-size: 0.98rem; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px; cursor: pointer; text-align: left;
+  min-width: 0; hyphens: auto; overflow-wrap: anywhere; line-height: 1.2; -webkit-tap-highlight-color: transparent; }
 .tl-chips:not(.tl-chips3) .tl-chip { justify-content: flex-start; }
 .tl-chip.on { border-color: var(--accent); background: #1d3e60; }
 .tl-sw { width: 26px; height: 26px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,0.3); }
