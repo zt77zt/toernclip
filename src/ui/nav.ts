@@ -150,20 +150,65 @@ function stepState(): { day: boolean; media: number; cuts: number; film: boolean
   };
 }
 
+/** Gewählter Törn mit den Daten seiner gespeicherten Tage (für „Tag 3“). Wird von main.ts gesetzt. */
+let dayInfo: () => { name: string; dates: string[] } | null = () => null;
+export function setDayInfo(fn: typeof dayInfo): void {
+  dayInfo = fn;
+  schedule();
+}
+
+/** Text nur schreiben, wenn er sich ändert (sonst löst der MutationObserver endlos aus). */
+function setText(el: HTMLElement | null, text: string): void {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
+/** Welcher Tag im Törn ist das Datum? Nach Datum gezählt, ein schon gespeicherter Tag behält seine Stelle. */
+export function dayNumber(dates: string[], date: string): { n: number; saved: boolean } {
+  const uniq = [...new Set(dates)].sort();
+  const i = uniq.indexOf(date);
+  if (i >= 0) return { n: i + 1, saved: true };
+  return { n: uniq.filter((d) => d < date).length + 1, saved: false };
+}
+
+function updateDayTitle(): void {
+  const date = (document.getElementById('day-date') as HTMLInputElement | null)?.value ?? '';
+  const info = dayInfo();
+  const sub = document.getElementById('day-sub');
+  let title = 'Der Tag';
+  let tile = 'Tag';
+  let hint = '';
+  if (info && date) {
+    const { n, saved } = dayNumber(info.dates, date);
+    const count = new Set(info.dates).size;
+    title = tile = `Tag ${n}`;
+    hint = saved
+      ? `im Törn „${info.name}“ · schon gespeichert, wird beim Speichern ersetzt`
+      : `im Törn „${info.name}“ · ${count === 0 ? 'noch kein Tag' : count === 1 ? '1 Tag' : `${count} Tage`} gespeichert`;
+  }
+  setText(document.getElementById('day-title'), title);
+  setText($('#steps [data-go="sec-day"] span'), tile);
+  if (sub) {
+    setText(sub, hint);
+    if (sub.hidden !== !hint) sub.hidden = !hint;
+  }
+}
+
 function updateSteps(): void {
   const s = stepState();
-  const set = (go: string, done: boolean, big: string) => {
+  const set = (go: string, done: boolean, icon: string, label: string) => {
     const b = $(`#steps [data-go="${go}"]`);
-    b.classList.toggle('done', done);
-    $('b', b).textContent = big;
+    if (b.classList.contains('done') !== done) b.classList.toggle('done', done);
+    setText($('b', b), done ? '✓' : icon);
+    if (label) setText($('span', b), label);
   };
-  set('sec-day', s.day, s.day ? '✓' : '1');
-  set('sec-media', s.media > 0, s.media > 0 ? String(s.media) : '2');
-  set('sec-trans', s.cuts > 0, s.cuts > 0 ? String(s.cuts) : '3');
-  set('sec-render', s.film, s.film ? '✓' : '▶');
+  set('sec-day', s.day, '📅', '');
+  set('sec-media', s.media > 0, '📷', s.media > 0 ? `${s.media} ${s.media === 1 ? 'Aufnahme' : 'Aufnahmen'}` : 'Aufnahmen');
+  set('sec-trans', s.cuts > 0, '✨', s.cuts > 0 ? `${s.cuts} ${s.cuts === 1 ? 'Übergang' : 'Übergänge'}` : 'Übergänge');
+  set('sec-render', s.film, '🎬', 'Film');
+  updateDayTitle();
   const n = document.querySelectorAll('#toern-days > li').length;
   const sub = document.getElementById('gesamt-sub');
-  if (sub) sub.textContent = n ? `${n} ${n === 1 ? 'Tagesfilm' : 'Tagesfilme'} · mit Gesamtroute, Crew, Musik und Abspann` : 'Noch keine Tagesfilme in diesem Törn';
+  if (sub) setText(sub, n ? `${n} ${n === 1 ? 'Tagesfilm' : 'Tagesfilme'} · mit Gesamtroute, Crew, Musik und Abspann` : 'Noch keine Tagesfilme in diesem Törn');
 }
 
 let renderVisible = false;
@@ -191,11 +236,12 @@ function schedule(): void {
 function syncTiles(): void {
   for (const t of $$('[data-open]')) {
     const p = document.getElementById(t.dataset.open ?? '');
-    t.hidden = !p || p.hidden;
+    const hide = !p || p.hidden;
+    if (t.hidden !== hide) t.hidden = hide;
   }
   const key = document.getElementById('ai-key') as HTMLInputElement | null;
   const st = document.getElementById('ai-state');
-  if (st) st.textContent = key?.value ? 'an ›' : 'aus ›';
+  setText(st, key?.value ? 'an ›' : 'aus ›');
 }
 
 export function initNav(): void {

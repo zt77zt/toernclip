@@ -32,7 +32,7 @@ import { CrewPanel } from './ui/crewPanel';
 import { CrewListPanel } from './ui/crewListPanel';
 import { hasWeather, SKIES, dirLabel, type Weather, type WxSample } from './weather';
 import { fetchDayWeather, WeatherFetchError } from './weatherFetch';
-import { initNav, placeResult } from './ui/nav';
+import { initNav, placeResult, setDayInfo } from './ui/nav';
 import { LogbookPanel, LogPanel } from './ui/logPanel';
 import { hasLog } from './logbook/dayLog';
 import { GalleyPanel } from './ui/galleyPanel';
@@ -529,6 +529,10 @@ dayFields.date.addEventListener('change', () => {
 });
 
 initNav();
+setDayInfo(() => {
+  const t = toernPanel.currentToern();
+  return t ? { name: t.name, dates: toernPanel.days().map((d) => d.date) } : null;
+});
 $('foot').textContent = `Version ${__BUILD_TIME__} · läuft offline, Daten bleiben auf dem Gerät · Ortsnamen: GeoNames (CC BY 4.0) · Karte: © OpenStreetMap-Mitwirkende (ODbL)`;
 
 fileInput.addEventListener('change', () => {
