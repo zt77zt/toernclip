@@ -58,7 +58,7 @@ export interface Toern {
 }
 
 const DB_NAME = 'toernclip';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -74,6 +74,8 @@ function db(): Promise<IDBDatabase> {
       }
       // Version 2: Meine Ankerplätze (törnübergreifend)
       if (!d.objectStoreNames.contains('anchorages')) d.createObjectStore('anchorages', { keyPath: 'id' });
+      // Version 3: eigene Titelbilder aus der Galerie (Schlüssel „day:<Datum>“ bzw. „toern:<Kennung>“)
+      if (!d.objectStoreNames.contains('titleImages')) d.createObjectStore('titleImages');
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -144,8 +146,20 @@ export async function renameToern(t: Toern, name: string): Promise<void> {
   await tx('toerns', 'readwrite', (s) => s.put({ ...t, name: name.trim() || t.name }));
 }
 
+/** Eigenes Titelbild (nur im Titel, nicht in der Aufnahmenliste) */
+export async function getTitleImage(key: string): Promise<Blob | null> {
+  return (await tx<Blob | undefined>('titleImages', 'readonly', (s) => s.get(key))) ?? null;
+}
+export async function putTitleImage(key: string, blob: Blob): Promise<void> {
+  await tx('titleImages', 'readwrite', (s) => s.put(blob, key));
+}
+export async function deleteTitleImage(key: string): Promise<void> {
+  await tx('titleImages', 'readwrite', (s) => s.delete(key));
+}
+
 export async function deleteToern(id: string): Promise<void> {
   for (const d of await listDays(id)) await deleteDay(d.id);
+  await deleteTitleImage(`toern:${id}`).catch(() => {});
   await tx('toerns', 'readwrite', (s) => s.delete(id));
 }
 

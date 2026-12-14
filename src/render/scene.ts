@@ -4,7 +4,8 @@ import type { ClipReader } from '../media/clip';
 import type { PreparedPhoto } from '../media/photo';
 import { getTransition, type TransitionDef } from '../transitions';
 import { drawCaption } from './caption';
-import { drawEndCard, drawTitleCard, drawTitleText, endSeconds, TITLE_SEC, type DayInfo } from './cards';
+import { drawEndCard, drawTitleCard, drawTitleText, endSeconds, routeLabel, TITLE_SEC, type DayInfo } from './cards';
+import { drawCinemaText, type TitleLook } from './titleLook';
 import { drawThanksCard, THANKS_SEC } from './thanksCard';
 import { crewSeconds, drawCrewCard, type CrewMember } from './crewCard';
 import type { SkipperSettings } from '../skipper';
@@ -18,8 +19,8 @@ import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Seg
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
   | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit }
-  | { kind: 'title'; info: DayInfo }
-  | { kind: 'titleText'; top: string[]; main: string }
+  | { kind: 'title'; info: DayInfo; look?: TitleLook }
+  | { kind: 'titleText'; top: string[]; main: string; look?: TitleLook }
   | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
   | { kind: 'end'; info: DayInfo; contact?: string }
   | { kind: 'thanks'; skipper: SkipperSettings }
@@ -138,12 +139,22 @@ export class Scene {
         }
         break;
       case 'title':
-        drawTitleCard(ctx, it.info, a.local, this.ft);
+        if (it.look) {
+          it.look.draw(ctx, a.local);
+          drawCinemaText(ctx, this.ft.date(it.info.date), routeLabel(it.info), '', a.local);
+        } else {
+          drawTitleCard(ctx, it.info, a.local, this.ft);
+        }
         break;
       case 'titleText':
         {
           const main = this.ft.own(it.main);
-          drawTitleText(ctx, it.top, main[0] ?? '', a.local, main[1] ?? '', true);
+          if (it.look) {
+            it.look.draw(ctx, a.local);
+            drawCinemaText(ctx, it.top, main[0] ?? '', main[1] ?? '', a.local, true);
+          } else {
+            drawTitleText(ctx, it.top, main[0] ?? '', a.local, main[1] ?? '', true);
+          }
         }
         break;
       case 'route':

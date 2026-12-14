@@ -141,6 +141,11 @@
         <ol id="photo-list" class="photo-list"></ol>
       </section>
 
+      <section class="card" id="title-card">
+        <h2>🎬 Titelbild</h2>
+        <div id="title-day"></div>
+      </section>
+
       <section class="card" id="ai-card" hidden>
         <h2>✨ KI-Helfer</h2>
         <label class="field">Stichworte zum Tag (optional)
@@ -258,6 +263,9 @@
         </div>
           <label class="check"><input type="checkbox" id="crew-toggle" /> Crew am Anfang zeigen (nach dem Titel)</label>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
+          <div class="field">🎬 Titelbild des Gesamtfilms
+            <div id="title-toern"></div>
+          </div>
         <button id="toern-render-btn" class="btn btn-primary">🎬 Gesamtfilm erstellen</button>
           <button id="toern-preview-btn" class="btn btn-secondary" type="button">⚡ Schnelle Vorschau</button>
         </details>

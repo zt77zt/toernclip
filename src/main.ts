@@ -4,7 +4,7 @@ import { FILL_MAX_ASPECT, MAX_ITEMS, VIDEO } from './config';
 import { CLIP_FITS, type ClipFit } from './render/drawClip';
 import { AiPanel } from './ui/aiPanel';
 import { AiToernPanel } from './ui/aiToernPanel';
-import { ClipReader, type ClipTrim, isVideoFile, probeClip } from './media/clip';
+import { ClipReader, clipStill, type ClipTrim, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
 import { endSeconds, hasEnd, hasTitle, TITLE_SEC, type DayInfo } from './render/cards';
@@ -44,7 +44,9 @@ import { fitMusic } from './media/music';
 import { preloadLogos } from './brand/logo';
 import { StoryPanel } from './ui/storyPanel';
 import { AnchorPanel } from './ui/anchorPanel';
-import { mediaThumb } from './media/thumb';
+import { mediaThumb, toDataUrl } from './media/thumb';
+import { TitlePanel, type TitleCandidate } from './ui/titlePanel';
+import { routeLabel } from './render/cards';
 
 // Logo für Filme und PDFs früh laden (offline aus dem Cache)
 void preloadLogos();
@@ -454,6 +456,9 @@ let items: Item[] = [];
 let nextId = 1;
 let busy = false;
 let aiPanel: AiPanel | null = null;
+/** Titelbild des Tages und des Gesamtfilms */
+let titleDay: TitlePanel | null = null;
+let titleToern: TitlePanel | null = null;
 let aiToernPanel: AiToernPanel | null = null;
 let resultFile: File | null = null;
 let resultUrl: string | null = null;
@@ -740,6 +745,7 @@ function sequenceNames(): string[] {
 
 function updateSummary(): void {
   aiPanel?.refresh();
+  titleDay?.refresh();
   const names = items.length ? sequenceNames() : [];
   transitions.setCutLabels(names.slice(1).map((n, i) => `${names[i]} → ${n}`));
   const n = items.length;
@@ -824,6 +830,85 @@ const storyPanel = new StoryPanel({
 }
 cancelBtn.addEventListener('click', () => abort?.abort());
 
+// ---- Titelbild (Kino-Titel) ----
+function itemKey(it: Item): string {
+  return [it.file.name, it.file.size, it.trim ? `${it.trim.start}-${it.trim.end}` : ''].join('|');
+}
+titleDay = new TitlePanel($('title-day'), {
+  scope: () => (/^\d{4}-\d{2}-\d{2}$/.test(dayFields.date.value) ? `day:${dayFields.date.value}` : null),
+  candidates: () => {
+    let nPhoto = 0;
+    let nClip = 0;
+    return items
+      .filter((it) => it.state === 'ready')
+      .map((it): TitleCandidate => {
+        const clip = it.kind === 'clip';
+        return {
+          key: itemKey(it),
+          label: clip ? `Clip ${++nClip}` : `Foto ${++nPhoto}`,
+          badge: clip ? 'Clip' : undefined,
+          thumbUrl: it.thumbUrl,
+          still: async () => (clip ? clipStill(it.file, it.trim, 0.5, 2160) : (await preparePhoto(it.file)).image),
+        };
+      });
+  },
+  text: () => {
+    const day = readDay();
+    return { top: new FilmText(currentLangs()).date(day.date), main: routeLabel(day), mainSub: '', logo: false };
+  },
+  aiInfo: () => {
+    const day = readDay();
+    return [day.date && `Datum ${day.date}`, routeLabel(day) && `Route ${routeLabel(day)}`, day.bay.trim() && `Bucht ${day.bay.trim()}`, day.weather?.sky && `Himmel ${day.weather.sky}`]
+      .filter(Boolean)
+      .join(', ');
+  },
+  toernId: () => toernPanel.currentToern()?.id ?? null,
+});
+const titleToernThumbs = new Map<string, string>();
+titleToern = new TitlePanel($('title-toern'), {
+  scope: () => {
+    const t = toernPanel.currentToern();
+    return t ? `toern:${t.id}` : null;
+  },
+  candidates: () =>
+    toernPanel
+      .days()
+      .filter((d) => !d.archived)
+      .map((d, i): TitleCandidate => {
+        const key = `${d.id}|${d.createdAt}`;
+        return {
+          key,
+          label: `Tag ${i + 1}`,
+          badge: `Tag ${i + 1}`,
+          thumbUrl: titleToernThumbs.get(key) ?? '',
+          // Standbild aus der Mitte des Tagesfilms (schon im Hochformat)
+          thumb: async () => {
+            const url = toDataUrl(await clipStill(d.video, null, 0.5, 400), 400);
+            titleToernThumbs.set(key, url);
+            return url;
+          },
+          still: () => clipStill(d.video, null, 0.5, 2160),
+        };
+      }),
+  text: () => {
+    const t = toernPanel.currentToern();
+    const days = toernPanel.days();
+    const ft = new FilmText(t?.langs ?? loadDefaultLangs());
+    const main = ft.own(t?.name ?? '');
+    return { top: days.length ? ft.dateRange(days[0].date, days[days.length - 1].date) : [], main: main[0] ?? '', mainSub: main[1] ?? '', logo: true };
+  },
+  aiInfo: () => {
+    const t = toernPanel.currentToern();
+    const days = toernPanel.days();
+    return [t && `Törn „${t.name}“`, days.length && `${days.length} Tage, ${days[0].date} bis ${days[days.length - 1].date}`].filter(Boolean).join(', ');
+  },
+  toernId: () => toernPanel.currentToern()?.id ?? null,
+});
+// Standbilder der Tagesfilme erst laden, wenn der Gesamtfilm geöffnet wird
+$<HTMLDetailsElement>('gesamt-box').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('gesamt-box').open) titleToern?.refresh();
+});
+
 async function render(preview = false): Promise<void> {
   if (busy || items.length === 0) return;
   hideError();
@@ -840,7 +925,10 @@ async function render(preview = false): Promise<void> {
     if (!(await pickCodec())) {
       throw new Error('Dieses Gerät/dieser Browser kann kein Video kodieren. Bitte aktuelles Chrome verwenden.');
     }
-    if (hasTitle(day)) sceneItems.push({ kind: 'title', info: day });
+    if (hasTitle(day)) {
+      setProgress(0, 'Titelbild wird vorbereitet …');
+      sceneItems.push({ kind: 'title', info: day, look: titleDay ? await titleDay.titleLook() : undefined });
+    }
     const route = routePanel.getRoute();
     if (route) {
       setProgress(0, 'Karte wird vorbereitet …');
@@ -1057,7 +1145,8 @@ async function renderToern(preview = false): Promise<void> {
     const last = days[days.length - 1];
     const blank: DayInfo = { date: first.date, start: '', dest: '', bay: '', dayText: '' };
     const ft = new FilmText(toern.langs ?? loadDefaultLangs());
-    sceneItems.push({ kind: 'titleText', top: ft.dateRange(first.date, last.date), main: toern.name });
+    setProgress(0, 'Titelbild wird vorbereitet …');
+    sceneItems.push({ kind: 'titleText', top: ft.dateRange(first.date, last.date), main: toern.name, look: titleToern ? await titleToern.titleLook() : undefined });
     // Crew direkt nach dem Titel vorstellen (Tomeks Wunsch), dann die Gesamtroute.
     const crew = crewPanel.members();
     if (crewToggle.checked && crew.length) sceneItems.push({ kind: 'crew', skipperName: skipper.name, crew });
@@ -1286,6 +1375,7 @@ crewToggle.checked = localStorage.getItem('toernclip.crewCredits') !== '0';
 crewToggle.addEventListener('change', () => localStorage.setItem('toernclip.crewCredits', crewToggle.checked ? '1' : '0'));
 toernPanel.onCurrent = (t) => {
   showLangs();
+  if ($<HTMLDetailsElement>('gesamt-box').open) titleToern?.refresh();
   crewPanel.set(t);
   certPanel.set(t, toernPanel.days(), currentLangs().primary);
   certPanel.setCrew(crewPanel.members());
