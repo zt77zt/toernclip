@@ -70,7 +70,7 @@ export class RoutePanel {
     this.els.removeBtn.disabled = b;
   }
 
-  /** Nach Datumswechsel: passenden Tag aus der geladenen Datei nehmen, falls vorhanden. */
+  /** Nach Datumswechsel von Hand: passenden Tag aus der geladenen Datei nehmen, falls vorhanden. */
   dateChanged(): void {
     const d = this.getDate();
     if (this.days.some((x) => x.date === d) && this.route?.date !== d) this.useDay(d);
@@ -108,6 +108,8 @@ export class RoutePanel {
     } catch {
       /* Speicher voll: Route gilt nur bis zum Schließen */
     }
+    // Datum kommt aus der GPX-Datei (Tomeks Wunsch): GPX steht oben, die Angaben folgen daraus.
+    if (this.route.date && this.route.date !== this.getDate()) this.setDate(this.route.date);
     this.render();
     this.onChange();
     this.onRouteLoaded(this.route);
