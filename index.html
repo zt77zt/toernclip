@@ -19,14 +19,14 @@
       <div class="view" data-view="heute">
         <div class="view-home">
         <nav class="steps" id="steps" aria-label="Schritte">
-          <button type="button" class="step" data-go="sec-day"><b>1</b><span>Tag</span></button>
-          <button type="button" class="step" data-go="sec-media"><b>2</b><span>Aufnahmen</span></button>
-          <button type="button" class="step" data-go="sec-trans"><b>3</b><span>Übergänge</span></button>
-          <button type="button" class="step" data-go="sec-render"><b>4</b><span>Film</span></button>
+          <button type="button" class="step" data-go="sec-day"><b>📅</b><span>Tag</span></button>
+          <button type="button" class="step" data-go="sec-media"><b>📷</b><span>Aufnahmen</span></button>
+          <button type="button" class="step" data-go="sec-trans"><b>✨</b><span>Übergänge</span></button>
+          <button type="button" class="step" data-go="sec-render"><b>🎬</b><span>Film</span></button>
         </nav>
         <section class="card step-sec" id="sec-day" data-step="day">
         <div class="card-head">
-          <h2>1. Der Tag</h2>
+          <div class="day-head"><h2 id="day-title">Der Tag</h2><p id="day-sub" class="hint" hidden></p></div>
           <button id="new-day-btn" class="btn btn-secondary small" type="button">🆕 Neuer Tag</button>
         </div>
         <div class="field">Route (GPX aus Navionics)
@@ -133,7 +133,7 @@
       </section>
 
       <section class="card step-sec" id="sec-media" data-step="media">
-        <h2>2. Fotos und Clips wählen</h2>
+        <h2>Fotos und Clips wählen</h2>
         <label class="btn btn-primary" for="file-input">📷 Fotos / Clips hinzufügen</label>
         <input id="file-input" type="file" accept="image/*,video/*" multiple hidden />
         <p class="share-note" id="share-note" hidden></p>
@@ -169,7 +169,7 @@
       </section>
 
       <section class="card step-sec" id="sec-trans" data-step="trans">
-        <h2>3. Übergänge</h2>
+        <h2>Übergänge</h2>
         <div class="seg" id="style-buttons" role="group" aria-label="Stil"></div>
         <button id="reroll-btn" class="btn btn-secondary">🎲 Neu würfeln</button>
         <button id="ai-trans" class="btn btn-secondary" type="button" hidden>✨ Passend zu den Bildern wählen (KI)</button>
@@ -179,7 +179,7 @@
       </section>
 
       <section class="card step-sec" id="sec-render" data-step="film">
-        <h2>4. Video erstellen</h2>
+        <h2>Video erstellen</h2>
         <p class="hint" id="length-hint">Fotos je 3 s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.</p>
         <div class="lang-row">
           <label class="field">Sprache im Film
