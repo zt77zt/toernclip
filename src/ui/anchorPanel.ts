@@ -14,11 +14,18 @@ import { toDataUrl } from '../media/thumb';
 import { canShareFile, downloadFile, shareFile } from '../share';
 import { deleteBayShot, listAllDays, listAnchorages, listBayShots, listToerns, putAnchorage, putBayShot, type DayFilm, type Toern } from '../store/db';
 import { makeBayShot, placeOfShot, shotsOf, shotsSizeMB, type BayShot } from '../anchor/bayShots';
-import { bayFilmSeconds, makeBayFilm, type BayFilmResult } from '../anchor/bayFilmMake';
+import { bayFilmSeconds, makeBayFilm, makeRoundFilm, roundFilmSeconds, type BayFilmResult } from '../anchor/bayFilmMake';
+import type { ExportProgress } from '../render/exportMp4';
 import { ExportCancelled } from '../render/exportMp4';
 import { keepAwake } from '../share';
 import { loadSkipper } from '../skipper';
 import { STYLES, type StyleId } from '../transitions';
+
+type FilmRun = (
+  o: { website: string; style: StyleId; music: File | null },
+  step: (text: string, p?: ExportProgress, total?: number) => void,
+  x: { preview: boolean; signal: AbortSignal },
+) => Promise<BayFilmResult>;
 
 const BAY_WEB_KEY = 'toernclip.bayFilm.website';
 const BAY_STYLE_KEY = 'toernclip.bayFilm.style';
@@ -48,7 +55,7 @@ export class AnchorPanel {
   /** Buchtenfilm in Arbeit bzw. fertig (gehört zu placeId) */
   /** Musik für Buchtenfilme (nur im Speicher, bis die App neu geladen wird) */
   private music: File | null = null;
-  private film: { placeId: string; abort: AbortController | null; res: BayFilmResult | null; url: string; preview: boolean } | null = null;
+  private film: { key: string; abort: AbortController | null; res: BayFilmResult | null; url: string; preview: boolean; music: boolean } | null = null;
   private markers: MapMarker[] = [];
   private pdf: File | null = null;
   private editing: { a: Anchorage; id: string } | null = null;
@@ -253,6 +260,7 @@ export class AnchorPanel {
       })
       .join('');
     void this.drawMap(list, newMap);
+    if (newMap) this.renderRound();
   }
 
   private async drawMap(list: Anchorage[], _newMap: boolean): Promise<void> {
@@ -367,28 +375,33 @@ export class AnchorPanel {
         : `<p class="hint" style="margin-top:0">Noch keine. Beim Tagesfilm unter einer Aufnahme „⚓ Auch in den Buchtenfilm“ anhaken (Fotos mit Crew einfach nicht) oder hier aus der Galerie hinzufügen.</p>`}
       <label class="btn btn-secondary bay-add">＋ Aus der Galerie hinzufügen<input type="file" accept="image/*,video/*" multiple hidden id="anc-shot-file"></label>
       <p class="hint" id="anc-shot-status">${esc(status)}</p>
-      ${list.length ? this.filmControls(list) : ''}`;
+      ${list.length ? this.filmControls('🎬 Buchtenfilm', `Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${Math.round(bayFilmSeconds(list))} s, Hochformat. Clips laufen hier höchstens 8 s.`) : ''}`;
     box.querySelector('.bay-list')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
       const id = btn?.closest<HTMLElement>('[data-shot]')?.dataset.shot;
       if (!btn || !id) return;
       void this.shotAction(a, id, btn.dataset.act as 'up' | 'down' | 'del');
     });
-    if (list.length) this.wireFilm(a, list);
+    if (list.length) {
+      document.getElementById('anc-round')?.replaceChildren();
+      this.wireFilm(a.id, () => this.renderShots(a), (o, step, x) =>
+        makeBayFilm({ place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, ...o }, step, x),
+      );
+    }
     $<HTMLInputElement>('anc-shot-file').addEventListener('change', (e) => {
       const files = [...((e.target as HTMLInputElement).files ?? [])];
       if (files.length) void this.addShots(a, files);
     });
   }
 
-  private filmControls(list: BayShot[]): string {
+  /** Bedienung für einen Film (Buchtenfilm eines Platzes oder Buchten-Runde eines Törns) */
+  private filmControls(title: string, desc: string): string {
     const web = loadSkipper().website.trim();
     const style = (localStorage.getItem(BAY_STYLE_KEY) as StyleId | null) ?? 'ruhig';
-    const sec = Math.round(bayFilmSeconds(list));
     return `
       <div class="bay-film">
-        <h3>🎬 Buchtenfilm</h3>
-        <p class="hint" style="margin-top:0">Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${sec} s, Hochformat. Clips laufen hier höchstens 8 s.</p>
+        <h3>${title}</h3>
+        <p class="hint" style="margin-top:0">${desc}</p>
         <label class="field">Übergänge<select id="bf-style">${STYLES.map((st) => `<option value="${st.id}"${st.id === style ? ' selected' : ''}>${esc(st.name)}</option>`).join('')}</select></label>
         <span class="lbl">Musik (optional, sonst ohne Ton)</span>
         <div class="bf-music">
@@ -418,7 +431,13 @@ export class AnchorPanel {
       </div>`;
   }
 
-  private wireFilm(a: Anchorage, list: BayShot[]): void {
+  /** Gemeinsame Einstellungen für alle Filme dieses Bereichs */
+  private filmOptions(): { website: string; style: StyleId; music: File | null } {
+    const web = (document.getElementById('bf-web') as HTMLInputElement | null)?.checked ? loadSkipper().website.trim() : '';
+    return { website: web, style: ($<HTMLSelectElement>('bf-style').value as StyleId) || 'ruhig', music: this.music };
+  }
+
+  private wireFilm(key: string, rerender: () => void, run: FilmRun): void {
     $<HTMLSelectElement>('bf-style').onchange = (e) => localStorage.setItem(BAY_STYLE_KEY, (e.target as HTMLSelectElement).value);
     const web = document.getElementById('bf-web') as HTMLInputElement | null;
     if (web) web.onchange = () => localStorage.setItem(BAY_WEB_KEY, web.checked ? '1' : '0');
@@ -426,16 +445,16 @@ export class AnchorPanel {
       const f = (e.target as HTMLInputElement).files?.[0];
       if (f) {
         this.music = f;
-        this.renderShots(a);
+        rerender();
       }
     };
     const rm = document.getElementById('bf-music-rm');
     if (rm) rm.onclick = () => {
       this.music = null;
-      this.renderShots(a);
+      rerender();
     };
-    $('bf-make').onclick = () => void this.makeFilm(a, list, false);
-    $('bf-preview').onclick = () => void this.makeFilm(a, list, true);
+    $('bf-make').onclick = () => void this.makeFilm(key, run, false);
+    $('bf-preview').onclick = () => void this.makeFilm(key, run, true);
     $('bf-cancel').onclick = () => this.film?.abort?.abort();
     $('bf-save').onclick = () => this.film?.res && downloadFile(this.film.res.file);
     $('bf-share').onclick = () => {
@@ -453,8 +472,8 @@ export class AnchorPanel {
         ta.select();
       }
     };
-    // fertigen Film dieses Platzes wieder anzeigen
-    if (this.film?.placeId === a.id && this.film.res) this.showFilm();
+    // fertigen Film wieder anzeigen
+    if (this.film?.key === key && this.film.res) this.showFilm();
   }
 
   private showFilm(): void {
@@ -462,7 +481,7 @@ export class AnchorPanel {
     if (!f?.res) return;
     const v = $<HTMLVideoElement>('bf-video');
     v.src = f.url;
-    $('bf-info').textContent = `${f.res.file.name} · ${(f.res.file.size / 1e6).toFixed(1)} MB · ${Math.round(f.res.durationSec)} s${f.preview ? ' · Vorschau in halber Größe, ohne Musik' : this.music ? ' · mit Musik' : ' · ohne Ton'}`;
+    $('bf-info').textContent = `${f.res.file.name} · ${(f.res.file.size / 1e6).toFixed(1)} MB · ${Math.round(f.res.durationSec)} s${f.preview ? ' · Vorschau in halber Größe, ohne Musik' : f.music ? ' · mit Musik' : ' · ohne Ton'}`;
     $('bf-actions').hidden = f.preview;
     $('bf-share').hidden = !canShareFile(f.res.file);
     $<HTMLTextAreaElement>('bf-text').value = f.res.shareText;
@@ -470,11 +489,12 @@ export class AnchorPanel {
     $('bf-result').hidden = false;
   }
 
-  private async makeFilm(a: Anchorage, list: BayShot[], preview: boolean): Promise<void> {
+  private async makeFilm(key: string, run: FilmRun, preview: boolean): Promise<void> {
     if (this.film?.abort) return;
     if (this.film?.url) URL.revokeObjectURL(this.film.url);
     const abort = new AbortController();
-    this.film = { placeId: a.id, abort, res: null, url: '', preview };
+    const music = !!this.music;
+    this.film = { key, abort, res: null, url: '', preview, music };
     const btns = [$<HTMLButtonElement>('bf-make'), $<HTMLButtonElement>('bf-preview')];
     btns.forEach((b) => (b.disabled = true));
     $('bf-result').hidden = true;
@@ -485,19 +505,18 @@ export class AnchorPanel {
     };
     const release = await keepAwake();
     try {
-      const web = (document.getElementById('bf-web') as HTMLInputElement | null)?.checked ? loadSkipper().website.trim() : '';
-      const res = await makeBayFilm(
-        { place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, website: web, style: ($<HTMLSelectElement>('bf-style').value as StyleId) || 'ruhig', music: this.music },
+      const res = await run(
+        this.filmOptions(),
         (text, p, total) => {
           if (p && total) {
             const bar = document.getElementById('bf-bar');
             if (bar) bar.style.width = `${Math.round(p.fraction * 100)}%`;
-            status(`${preview ? 'Vorschau' : 'Buchtenfilm'} wird erstellt … ${Math.round(p.fraction * 100)} %`);
+            status(`${preview ? 'Vorschau' : 'Film'} wird erstellt … ${Math.round(p.fraction * 100)} %`);
           } else status(text);
         },
         { preview, signal: abort.signal },
       );
-      this.film = { placeId: a.id, abort: null, res, url: URL.createObjectURL(res.file), preview };
+      this.film = { key, abort: null, res, url: URL.createObjectURL(res.file), preview, music };
       if (document.getElementById('bf-result')) {
         this.showFilm();
         $('bf-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -514,6 +533,48 @@ export class AnchorPanel {
     btns.forEach((b) => (b.disabled = false));
     const prog = document.getElementById('bf-progress');
     if (prog) prog.hidden = true;
+  }
+
+  // ---------- Buchten-Runde eines Törns ----------
+
+  /** Plätze eines Törns in Besuchsreihenfolge (Start zuerst) mit ihren Aufnahmen */
+  private roundStops(toernId: string): { a: Anchorage; visits: Visit[]; shots: BayShot[] }[] {
+    const out: { a: Anchorage; visits: Visit[]; shots: BayShot[]; first: string }[] = [];
+    for (const a of this.live()) {
+      const vs = (this.visits.get(a.id) ?? []).filter((v) => v.toernId === toernId);
+      if (!vs.length) continue;
+      const first = vs.map((v) => `${v.date}|${v.start ? 0 : 1}`).sort()[0];
+      out.push({ a, visits: vs, shots: shotsOf(a.id, this.shots), first });
+    }
+    return out.sort((x, y) => x.first.localeCompare(y.first));
+  }
+
+  private renderRound(): void {
+    const box = document.getElementById('anc-round');
+    if (!box) return;
+    // nur eine Film-Bedienung zur Zeit im Dokument
+    document.getElementById('anc-shots')?.replaceChildren();
+    const tid = this.toernSel.value;
+    const toern = this.toerns.find((t) => t.id === tid);
+    if (!toern) {
+      box.innerHTML = this.live().length ? `<p class="hint">🎬 Tipp: Oben einen Törn wählen, dann gibt es hier alle seine Buchten als einen Film.</p>` : '';
+      return;
+    }
+    const stops = this.roundStops(tid);
+    const withShots = stops.filter((s) => s.shots.length);
+    if (withShots.length < 2) {
+      box.innerHTML = `<h3>🎬 Buchten-Runde</h3><p class="hint" style="margin-top:0">Dafür brauchen mindestens zwei Plätze dieses Törns Aufnahmen für den Buchtenfilm (jetzt: ${withShots.length}). Im Steckbrief einer Bucht kannst du welche aus der Galerie hinzufügen.</p>`;
+      return;
+    }
+    const sec = Math.round(roundFilmSeconds(withShots.map((s) => s.shots)));
+    const missing = stops.length - withShots.length;
+    box.innerHTML = this.filmControls(
+      `🎬 Buchten-Runde „${esc(toern.name)}“`,
+      `Die ${withShots.length} Plätze mit Aufnahmen in Besuchsreihenfolge: Übersichtskarte, dann je Bucht ein kurzer Ausschnitt mit Namen und wichtigsten Angaben. Etwa ${sec} s.${missing ? ` ${missing} ${missing === 1 ? 'Platz hat' : 'Plätze haben'} keine Aufnahmen und ${missing === 1 ? 'fehlt' : 'fehlen'}.` : ''}`,
+    );
+    this.wireFilm(`round:${tid}`, () => this.renderRound(), (o, step, x) =>
+      makeRoundFilm({ toern, stops: withShots, days: this.days, ...o }, step, x),
+    );
   }
 
   private async shotAction(a: Anchorage, id: string, act: 'up' | 'down' | 'del'): Promise<void> {

@@ -10,6 +10,7 @@ import type { ClipTrim } from '../media/clip';
 import type { RouteData } from '../route/gpx';
 import { windText, type Weather } from '../weather';
 import { DIRS, distM, type Anchorage, type BerthKind, type Dir } from '../anchor/anchorage';
+import { drawPlacesMap } from '../anchor/anchorDraw';
 import { drawCardBackground } from './cards';
 import { prepareRouteMap, routeMapCanvas, routeProjector } from './routeCard';
 import { fitText, font, roundRect } from './text';
@@ -33,7 +34,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Ankerplatz', buoy: 'Bojenfeld', marina: 'Marina', place: 'Liegeplatz',
     ground: 'Grund', depth: 'Tiefe', hold: 'Halt', swell: 'Schwell', shelter: 'Geschützt bei Wind aus',
     wind: 'Wind bei unserem Besuch', note: 'Gut zu wissen', resto: 'Restaurant', location: 'Lage',
-    visited: 'Besucht', noNav: 'Keine Navigationsgrundlage',
+    visited: 'Besucht', noNav: 'Keine Navigationsgrundlage', round: 'Unsere Buchten',
     Sand: 'Sand', Seegras: 'Seegras', Schlamm: 'Schlamm', Kies: 'Kies', Fels: 'Fels',
     good: 'gut', medium: 'mittel', poor: 'schlecht', calm: 'ruhig', some: 'etwas Schwell', rolly: 'unruhig',
   },
@@ -41,7 +42,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Kotwicowisko', buoy: 'Pole boi', marina: 'Marina', place: 'Postój',
     ground: 'Dno', depth: 'Głębokość', hold: 'Trzymanie', swell: 'Fala', shelter: 'Osłona przy wietrze z',
     wind: 'Wiatr podczas naszego postoju', note: 'Warto wiedzieć', resto: 'Restauracja', location: 'Położenie',
-    visited: 'Odwiedzone', noNav: 'Nie do celów nawigacyjnych',
+    visited: 'Odwiedzone', noNav: 'Nie do celów nawigacyjnych', round: 'Nasze zatoki',
     Sand: 'piasek', Seegras: 'trawa morska', Schlamm: 'muł', Kies: 'żwir', Fels: 'skała',
     good: 'dobre', medium: 'średnie', poor: 'słabe', calm: 'spokojnie', some: 'lekka fala', rolly: 'rozkołys',
   },
@@ -49,7 +50,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Anchorage', buoy: 'Mooring field', marina: 'Marina', place: 'Berth',
     ground: 'Seabed', depth: 'Depth', hold: 'Holding', swell: 'Swell', shelter: 'Sheltered from',
     wind: 'Wind during our stay', note: 'Good to know', resto: 'Restaurant', location: 'Location',
-    visited: 'Visited', noNav: 'Not for navigation',
+    visited: 'Visited', noNav: 'Not for navigation', round: 'Our anchorages',
     Sand: 'sand', Seegras: 'seagrass', Schlamm: 'mud', Kies: 'gravel', Fels: 'rock',
     good: 'good', medium: 'fair', poor: 'poor', calm: 'calm', some: 'some swell', rolly: 'rolly',
   },
@@ -479,6 +480,112 @@ export function bayShareText(a: Anchorage, cards: BayCard[], visited: Bi, pos: s
     `(${d.noNav})`,
     '',
     `${TAGS[l]}${tag.length > 1 ? ` ${tag}` : ''}`,
+  ].join('\n');
+}
+
+// ---------- Buchten-Runde eines Törns ----------
+
+export const ROUND_MAP_SEC = 5.5;
+
+export function roundTitle(ft: FilmText): Bi {
+  return bi(ft, (d) => d.round);
+}
+
+/** „5 Buchten“, „5 zatok“, „5 anchorages“ */
+export function stopsText(n: number, ft: FilmText): Bi {
+  return bi(ft, (_d, l) => {
+    if (l === 'de') return `${n} ${n === 1 ? 'Bucht' : 'Buchten'}`;
+    if (l === 'en') return `${n} ${n === 1 ? 'anchorage' : 'anchorages'}`;
+    const m10 = n % 10, m100 = n % 100;
+    return `${n} ${n === 1 ? 'zatoka' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'zatoki' : 'zatok'}`;
+  });
+}
+
+/** Einblendung „2 · Ankerplatz ★★★★ / Baia di Trentova“ */
+export function stopCard(no: number, a: Anchorage, ft: FilmText): BayCard {
+  const k = kindText(a.kind, ft);
+  return { label: [`${no} · ${k[0]}${a.stars ? ` ${'★'.repeat(a.stars)}` : ''}`], value: [a.name] };
+}
+
+/** wichtigste Angabe einer Bucht: Windschutz, sonst die erste vorhandene */
+export function keyCard(a: Anchorage, ft: FilmText): BayCard | null {
+  const cards = bayCards(a, null, ft);
+  return cards.find((c) => c.rose) ?? cards[0] ?? null;
+}
+
+/** Übersichtskarte: nummerierte Plätze, Verbindungslinie zeichnet sich in Besuchsreihenfolge */
+export class RoundMap {
+  private constructor(
+    private readonly bg: HTMLCanvasElement,
+    private readonly pts: { x: number; y: number }[],
+    private readonly head: string,
+  ) {}
+
+  static async create(places: Anchorage[], head: string): Promise<RoundMap> {
+    const res = await drawPlacesMap(places, VIDEO.width, VIDEO.height, { color: () => '#0b2545', label: (a) => a.name, num: true, scale: 2.3 });
+    return new RoundMap(res.canvas, res.markers.map((m) => ({ x: m.x, y: m.y })), head);
+  }
+
+  draw(ctx: CanvasRenderingContext2D, local: number): void {
+    const W = VIDEO.width;
+    const H = VIDEO.height;
+    const z = 1.06 - 0.06 * smooth(local / ROUND_MAP_SEC);
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(z, z);
+    ctx.translate(-W / 2, -H / 2);
+    ctx.drawImage(this.bg, 0, 0);
+    // Linie von Platz zu Platz (unter den Markern wäre schöner, darüber ist sie aber gut lesbar)
+    const f = smooth((local - 0.5) / 3) * (this.pts.length - 1);
+    if (f > 0) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([22, 16]);
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(217, 72, 15, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(this.pts[0].x, this.pts[0].y);
+      const full = Math.floor(f);
+      for (let i = 1; i <= full; i++) ctx.lineTo(this.pts[i].x, this.pts[i].y);
+      if (full < this.pts.length - 1) {
+        const a = this.pts[full];
+        const b = this.pts[full + 1];
+        const u = f - full;
+        ctx.lineTo(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+    const h = smooth((local - 0.2) / 0.6);
+    ctx.save();
+    ctx.globalAlpha = h;
+    const grad = ctx.createLinearGradient(0, 0, 0, 380);
+    grad.addColorStop(0, 'rgba(11, 37, 69, 0.8)');
+    grad.addColorStop(1, 'rgba(11, 37, 69, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, 380);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.font = font(700, 48);
+    ctx.fillText(this.head, W / 2, 150, W - 120);
+    ctx.restore();
+  }
+}
+
+export function roundShareText(toernName: string, stops: { a: Anchorage; key: BayCard | null }[], dates: Bi, ft: FilmText): string {
+  const l = ft.langs.primary;
+  const d = T[l];
+  return [
+    `⛵ ${toernName} – ${d.round}`,
+    dates[0] ?? '',
+    '',
+    ...stops.map(({ a, key }, i) => `${i + 1}. ${a.name} – ${d[a.kind || 'place']}${a.stars ? ` ${'★'.repeat(a.stars)}` : ''}${key ? ` (${key.label[0]}: ${key.value[0]})` : ''}`),
+    '',
+    `(${d.noNav})`,
+    '',
+    TAGS[l],
   ].join('\n');
 }
 
