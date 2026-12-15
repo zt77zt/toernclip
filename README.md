@@ -58,10 +58,10 @@ im Hochformat (1080×1920, MP4, ohne Ton). Läuft komplett offline, alle Daten b
 
 ## Schritt 4 – Übergänge
 - Bibliothek in `src/transitions/`: jeder Übergang ist eine Funktion (Bild A, Bild B, Fortschritt 0..1)
-- Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom, Umblättern, Polaroid, Kacheln, Kamerablitz. Maritim: Welle, Segelwischer, Bullauge, Fernglas, Leuchtturm, Kompass, Gischt, Eintauchen. Wow-Effekte (`wow.ts`): Glas zerspringt, 3D-Würfel, Strudel, Wassertropfen, Flagge im Wind, Sand und Gischt (Dynamisch: Glas, Würfel, Sand; Maritim: Strudel, Tropfen, Flagge). Künstlerisch (`art.ts`): Aquarell, Tusche im Wasser, Pinselstrich, Papier reißen, Ölgemälde (auch einzeln in Ruhig, Maritim, Dynamisch)
+- Klassisch: Überblenden, Schieben ←, Schieben ↑, Zoom, Zoom-Slide (Karte gleitet weiter, auch in Dynamisch), Umblättern, Polaroid, Kacheln, Kamerablitz. Maritim: Welle, Segelwischer, Bullauge, Fernglas, Leuchtturm, Kompass, Gischt, Eintauchen. Wow-Effekte (`wow.ts`): Glas zerspringt, 3D-Würfel, Strudel, Wassertropfen, Flagge im Wind, Sand und Gischt (Dynamisch: Glas, Würfel, Sand; Maritim: Strudel, Tropfen, Flagge). Wolkenflug (`cloud.ts`, Flug durch Wolkenschichten; in Ruhig, Maritim, Dynamisch). Künstlerisch (`art.ts`): Aquarell, Tusche im Wasser, Pinselstrich, Papier reißen, Ölgemälde (auch einzeln in Ruhig, Maritim, Dynamisch)
 - Stile Gemischt (Standard), Ruhig, Maritim, Dynamisch, Künstlerisch; Zufall ohne direkte Wiederholung; „Neu würfeln“
 - Pro Schnitt von Hand wählbar (bleibt beim Würfeln), Auswahl pro Tag (Datum) gespeichert
-- Neuer Übergang: Funktion in `classic.ts`/`maritime.ts`/`wow.ts`/`art.ts` anlegen und in `TRANSITIONS` (index.ts) eintragen
+- Neuer Übergang: Funktion in `classic.ts`/`maritime.ts`/`wow.ts`/`art.ts` (oder eigener Datei wie `cloud.ts`) anlegen und in `TRANSITIONS` (index.ts) eintragen
 
 ## Schritt 3 – Texte
 - Eingaben zum Tag: Datum, Start, Ziel, Bucht/Ankerplatz, Tagestext (bleiben lokal gespeichert), Bildunterschrift pro Aufnahme
