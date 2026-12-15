@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FilmLangs, Lang } from '../i18n';
 import { ask, TONES, type ImagePart, type Tone } from './haiku';
 
-const LANG_FULL: Record<Lang, string> = { de: 'Deutsch', pl: 'Polnisch', en: 'Englisch' };
+export const LANG_FULL: Record<Lang, string> = { de: 'Deutsch', pl: 'Polnisch', en: 'Englisch' };
 
 export interface DayFacts {
   date: string;
@@ -32,7 +32,7 @@ function factsText(f: DayFacts): string {
   return out.join('\n');
 }
 
-function langRule(langs: FilmLangs, maxChars: number): string {
+export function langRule(langs: FilmLangs, maxChars: number): string {
   if (!langs.second) return `Schreibe auf ${LANG_FULL[langs.primary]}, höchstens ${maxChars} Zeichen.`;
   return (
     `Schreibe jeden Text zweisprachig: zuerst ${LANG_FULL[langs.primary]}, dann „ / “ (Leerzeichen, Schrägstrich, Leerzeichen), ` +
@@ -142,7 +142,7 @@ export async function translateTexts(
   return { texts: out, costUsd };
 }
 
-function clip(s: string, max: number): string {
+export function clip(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max - 1).trimEnd() + '…';
 }
 

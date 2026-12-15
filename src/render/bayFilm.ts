@@ -5,11 +5,11 @@
  * Alles offline; Texte in der Filmsprache des Törns.
  */
 import { VIDEO } from '../config';
-import type { Bi, FilmText, Lang } from '../i18n';
+import { FilmText, type Bi, type Lang } from '../i18n';
 import type { ClipTrim } from '../media/clip';
 import type { RouteData } from '../route/gpx';
 import { windText, type Weather } from '../weather';
-import { DIRS, distM, type Anchorage, type BerthKind, type Dir } from '../anchor/anchorage';
+import { DIRS, distM, posText, type Anchorage, type BerthKind, type Dir } from '../anchor/anchorage';
 import { drawPlacesMap } from '../anchor/anchorDraw';
 import { drawCardBackground } from './cards';
 import { prepareRouteMap, routeMapCanvas, routeProjector } from './routeCard';
@@ -106,8 +106,11 @@ function noteParts(text: string): string[] {
     .slice(0, 3);
 }
 
-/** Alle Einblendungen aus dem Steckbrief, in Film-Reihenfolge. Fehlende Angaben fallen weg. */
-export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText): BayCard[] {
+/**
+ * Alle Einblendungen aus dem Steckbrief, in Film-Reihenfolge. Fehlende Angaben fallen weg.
+ * ai: kurze Einblendungen des KI-Helfers statt der eigenen Notizen und des Restaurants.
+ */
+export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText, ai?: { notes: string[]; resto: string } | null): BayCard[] {
   const out: BayCard[] = [];
   const f = (n: number, l: Lang) => n.toLocaleString(LOCALE[l], { maximumFractionDigits: 1 });
   if (a.ground.length) out.push({ label: bi(ft, (d) => d.ground), value: bi(ft, (d) => a.ground.map((g) => d[g] ?? g).join(', ')) });
@@ -128,12 +131,13 @@ export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText): BayC
     const w = bi(ft, (_d, l) => windText(wind, l));
     if (w[0]) out.push({ label: bi(ft, (d) => d.wind), value: w });
   }
-  for (const n of noteParts(a.notes)) {
+  for (const n of ai ? ai.notes : noteParts(a.notes)) {
     const own = ft.own(n);
     if (own.length) out.push({ label: bi(ft, (d) => d.note), value: own as Bi });
   }
-  if (a.resto.trim()) {
-    const own = ft.own(a.resto);
+  const resto = ai?.resto || a.resto;
+  if (resto.trim()) {
+    const own = ft.own(resto);
     if (own.length) out.push({ label: bi(ft, (d) => d.resto), value: own as Bi });
   }
   return out;
@@ -481,6 +485,21 @@ export function bayShareText(a: Anchorage, cards: BayCard[], visited: Bi, pos: s
     '',
     `${TAGS[l]}${tag.length > 1 ? ` ${tag}` : ''}`,
   ].join('\n');
+}
+
+/** Schluss des Teilen-Texts: Position und Hinweis, in der Hauptsprache */
+export function shareFooter(pos: string, ft: FilmText): string {
+  return `📍 ${pos}\n(${T[ft.langs.primary].noNav})`;
+}
+
+/** Angaben zum Platz als deutsche Zeilen für den KI-Helfer (ohne Notizen und Restaurant) */
+export function bayFactLines(a: Anchorage, wind: Weather | null, dates: string[]): string[] {
+  const de = new FilmText({ primary: 'de', second: null });
+  const facts = [`Art: ${T.de[a.kind || 'place']}`, `Position: ${posText(a.lat, a.lon)}`];
+  if (a.stars) facts.push(`Bewertung des Skippers: ${a.stars} von 5 Sternen`);
+  for (const c of bayCards({ ...a, notes: '', resto: '' }, wind, de)) facts.push(`${c.label[0]}: ${c.value[0]}`);
+  if (dates.length) facts.push(`Besucht: ${visitDates(dates, de)[0]}`);
+  return facts;
 }
 
 // ---------- Buchten-Runde eines Törns ----------
