@@ -8,6 +8,7 @@ import type { MapStyle } from '../render/routeCard';
 import type { CrewMember } from '../render/crewCard';
 import type { Signoff } from '../briefing/signoff';
 import type { Anchorage } from '../anchor/anchorage';
+import type { BayShot } from '../anchor/bayShots';
 
 /** Gespeicherter Tagesfilm. Das Video liegt als Blob in IndexedDB (auf dem Gerät, nicht im Arbeitsspeicher). */
 export interface DayFilm {
@@ -58,7 +59,7 @@ export interface Toern {
 }
 
 const DB_NAME = 'toernclip';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -76,6 +77,8 @@ function db(): Promise<IDBDatabase> {
       if (!d.objectStoreNames.contains('anchorages')) d.createObjectStore('anchorages', { keyPath: 'id' });
       // Version 3: eigene Titelbilder aus der Galerie (Schlüssel „day:<Datum>“ bzw. „toern:<Kennung>“)
       if (!d.objectStoreNames.contains('titleImages')) d.createObjectStore('titleImages');
+      // Version 4: Aufnahmen für den Buchtenfilm (Fotos verkleinert, Clips ohne Ton)
+      if (!d.objectStoreNames.contains('bayShots')) d.createObjectStore('bayShots', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -118,6 +121,24 @@ export async function listAnchorages(): Promise<Anchorage[]> {
 
 export async function putAnchorage(a: Anchorage): Promise<void> {
   await tx('anchorages', 'readwrite', (s) => s.put(a));
+}
+
+/** Aufnahmen für den Buchtenfilm (alle Plätze). Die Medien bleiben Blobs auf dem Gerät. */
+export async function listBayShots(): Promise<BayShot[]> {
+  return tx<BayShot[]>('bayShots', 'readonly', (s) => s.getAll());
+}
+
+export async function putBayShot(b: BayShot): Promise<void> {
+  await tx('bayShots', 'readwrite', (s) => s.put(b));
+}
+
+export async function deleteBayShot(id: string): Promise<void> {
+  await tx('bayShots', 'readwrite', (s) => s.delete(id));
+}
+
+/** Beim erneuten Speichern eines Tages: seine bisherigen Buchten-Aufnahmen entfernen */
+export async function deleteBayShotsOfDay(dayId: string): Promise<void> {
+  for (const b of await listBayShots()) if (b.dayId === dayId) await deleteBayShot(b.id);
 }
 
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -170,11 +191,11 @@ export async function listDays(toernId: string): Promise<DayFilm[]> {
 }
 
 /** Speichert einen Tagesfilm. Ein vorhandener Film mit demselben Datum im selben Törn wird ersetzt. */
-export async function saveDay(day: Omit<DayFilm, 'id' | 'createdAt'>): Promise<{ replaced: boolean }> {
+export async function saveDay(day: Omit<DayFilm, 'id' | 'createdAt'>): Promise<{ replaced: boolean; id: string }> {
   const existing = (await listDays(day.toernId)).find((d) => d.date === day.date);
   const rec: DayFilm = { ...day, id: existing?.id ?? uid(), createdAt: Date.now() };
   await tx('days', 'readwrite', (s) => s.put(rec));
-  return { replaced: Boolean(existing) };
+  return { replaced: Boolean(existing), id: rec.id };
 }
 
 /** Gespeicherten Tag ändern (z. B. Logbuch-Angaben nachgetragen), Film bleibt. */

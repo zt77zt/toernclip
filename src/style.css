@@ -392,3 +392,23 @@ body.so-open { overflow: hidden; }
 .tl-del { background: transparent; border: 2px solid #5b3a46; color: #ffb3b3; min-height: 52px; font-size: 1rem; }
 .tl-ai { margin-top: 22px; border: 2px dashed #5a7fa3; background: transparent; color: var(--fg); }
 .tl-status { margin-bottom: 0; }
+
+/* Buchtenfilm: Schalter pro Aufnahme und Aufnahmen im Steckbrief */
+.bay-box { grid-column: 1 / -1; display: grid; gap: 8px; padding: 2px 4px; }
+.bay-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 0.95rem; cursor: pointer; }
+.bay-check input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+.bay-box.on .bay-check { font-weight: 700; }
+.bay-seg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid #2c5378; border-radius: 12px; overflow: hidden; }
+.bay-seg button { min-height: 44px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 0.88rem; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.bay-seg button.on { background: #2f5d88; font-weight: 700; }
+.bay-list { list-style: none; margin: 8px 0 10px; padding: 0; display: grid; gap: 8px; }
+.bay-list li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: #0f2a45; border-radius: 12px; padding: 8px; }
+.bay-pic { position: relative; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: #1d3f62; }
+.bay-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bay-pic em { position: absolute; left: 4px; bottom: 4px; font-style: normal; font-size: 0.72rem; font-weight: 700; background: rgba(0,0,0,0.6); border-radius: 6px; padding: 1px 5px; }
+.bay-txt { min-width: 0; }
+.bay-txt b { display: block; white-space: nowrap; }
+.bay-txt small { display: block; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bay-tools { display: flex; gap: 4px; }
+.bay-tools .icon-btn { width: 40px; height: 44px; }
+.bay-add { display: flex; align-items: center; justify-content: center; margin-top: 6px; }

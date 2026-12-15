@@ -24,7 +24,8 @@ import { gpxSpan, manualMeta, MAP_PHOTOS_KEY, mapPhotosOn, metaHm, photoPlaceRea
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, listLines, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
-import { archiveToernVideos, listDays, listToerns, requestPersistence, saveDay, updateDay, type DayFilm } from './store/db';
+import { archiveToernVideos, deleteBayShotsOfDay, listDays, listToerns, putBayShot, requestPersistence, saveDay, updateDay, type DayFilm } from './store/db';
+import { makeBayShot, type BayRole } from './anchor/bayShots';
 import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
@@ -81,6 +82,8 @@ interface Item {
   trimOpen?: boolean;
   /** Vorschau-Video zum Kürzen */
   videoUrl?: string;
+  /** Auch in den Buchtenfilm: „end“ = Bucht am Ziel, „start“ = Ablegeplatz; ohne Angabe nur im Tagesfilm */
+  bay?: BayRole;
 }
 
 /** Länge, mit der ein Clip in den Film kommt */
@@ -584,6 +587,47 @@ function fmtDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** Schalter „⚓ Auch in den Buchtenfilm“ (aus = nur im Tagesfilm, z. B. Fotos mit Crew) und Wahl Ziel/Start */
+function bayToggle(it: Item): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'bay-box' + (it.bay ? ' on' : '');
+  const lab = document.createElement('label');
+  lab.className = 'bay-check';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = !!it.bay;
+  cb.disabled = busy;
+  cb.onchange = () => {
+    it.bay = cb.checked ? 'end' : undefined;
+    renderList();
+  };
+  lab.append(cb, document.createTextNode('⚓ Auch in den Buchtenfilm'));
+  box.append(lab);
+  if (it.bay) {
+    const endName = dayFields.bay.value.trim() || dayFields.dest.value.trim();
+    const startName = dayFields.start.value.trim();
+    const seg = document.createElement('div');
+    seg.className = 'bay-seg';
+    for (const [role, label] of [
+      ['end', `Ziel${endName ? `: ${endName}` : ' / Bucht'}`],
+      ['start', `Start${startName ? `: ${startName}` : ''}`],
+    ] as [BayRole, string][]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.className = it.bay === role ? 'on' : '';
+      b.disabled = busy;
+      b.onclick = () => {
+        it.bay = role;
+        renderList();
+      };
+      seg.append(b);
+    }
+    box.append(seg);
+  }
+  return box;
+}
+
 function renderList(): void {
   list.replaceChildren(
     ...items.map((it, i) => {
@@ -624,6 +668,7 @@ function renderList(): void {
         li.append(tb);
         if (it.trimOpen && !busy) li.append(trimEditor(it));
       }
+      if (it.state === 'ready') li.append(bayToggle(it));
       const cap = li.querySelector<HTMLInputElement>('.caption')!;
       cap.value = it.caption;
       cap.disabled = busy;
@@ -1083,6 +1128,38 @@ function startNewDay(): void {
 
 $('new-day-btn').addEventListener('click', startNewDay);
 
+/**
+ * Angehakte Aufnahmen für den Buchtenfilm bei der Bucht ablegen (die Originale behält die App sonst
+ * nicht). Beim Ersetzen eines Tages werden seine bisherigen Buchten-Aufnahmen vorher entfernt.
+ * Gibt einen Satz für die Statuszeile zurück.
+ */
+async function saveBayShots(dayId: string, replaced: boolean, route: DayFilm['route'], toernName: string): Promise<string> {
+  if (replaced) await deleteBayShotsOfDay(dayId);
+  const picked = items.filter((it) => it.state === 'ready' && it.bay);
+  if (!picked.length) return '';
+  if (!route?.points?.length) return ' ⚓ Die Aufnahmen für den Buchtenfilm wurden nicht abgelegt: ohne GPX-Route weiß die App nicht, zu welcher Bucht sie gehören.';
+  const t0 = Date.now();
+  let done = 0;
+  for (const [i, it] of picked.entries()) {
+    const head = `Gespeichert in „${toernName}“. ⚓ Aufnahme ${i + 1} von ${picked.length} wird für den Buchtenfilm abgelegt`;
+    saveStatus.textContent = `${head} …`;
+    try {
+      const shot = await makeBayShot(it, { dayId, role: it.bay }, t0 + i, (f) => {
+        saveStatus.textContent = `${head} … ${Math.round(f * 100)} %`;
+      });
+      await putBayShot(shot);
+      done++;
+    } catch (err) {
+      console.warn('Buchten-Aufnahme nicht abgelegt:', err);
+    }
+  }
+  const underway = logPanel.read().berth === 'underway' && picked.some((it) => it.bay === 'end');
+  const n = `${done} ${done === 1 ? 'Aufnahme' : 'Aufnahmen'}`;
+  return done < picked.length
+    ? ` ⚓ ${n} für den Buchtenfilm abgelegt, ${picked.length - done} ging${picked.length - done === 1 ? '' : 'en'} nicht.`
+    : ` ⚓ ${n} für den Buchtenfilm abgelegt (Mehr → Meine Ankerplätze).${underway ? ' Achtung: Liegeplatz „unterwegs“, die Ziel-Aufnahmen haben deshalb vielleicht keine Bucht.' : ''}`;
+}
+
 saveBtn.addEventListener('click', async () => {
   if (resultKind.kind !== 'day' || !resultFile) return;
   const rk = resultKind;
@@ -1094,7 +1171,7 @@ saveBtn.addEventListener('click', async () => {
     // letzte Aufnahme = meist die Ankunft in der Bucht: als Bild für Meine Ankerplätze
     const lastItem = [...items].reverse().find((it) => it.state === 'ready');
     const thumb = lastItem ? await mediaThumb(lastItem).catch(() => undefined) : undefined;
-    const { replaced } = await saveDay({
+    const { replaced, id: dayId } = await saveDay({
       toernId: toern.id,
       date: rk.day.date || todayIso(),
       start: rk.day.start.trim(),
@@ -1112,7 +1189,8 @@ saveBtn.addEventListener('click', async () => {
       log: hasLog(logPanel.read()) ? logPanel.read() : undefined,
       thumb,
     });
-    saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Zu finden unten im Bereich „Törn“.`;
+    const bayNote = await saveBayShots(dayId, replaced, rk.route, toern.name);
+    saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Zu finden unten im Bereich „Törn“.${bayNote}`;
     void anchorPanel.updateTile();
     resultSaved = true;
     await toernPanel.refresh();
