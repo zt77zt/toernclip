@@ -14,14 +14,14 @@ import { drawPhoto } from './drawPhoto';
 import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
-import { activeSlot, BAY_END_SEC, BAY_MAP_SEC, drawBayEnd, drawBayInfo, type BayCard, type BayEndInfo, type BayMap } from './bayFilm';
+import { activeSlot, BAY_END_SEC, BAY_MAP_SEC, drawBayEnd, drawBayInfo, type BayCard, type BayEndInfo } from './bayFilm';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
   | { kind: 'photo'; photo: PreparedPhoto; caption?: string; info?: BayCard[][] }
   | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit; info?: BayCard[][] }
   | { kind: 'bayTitle'; look: TitleLook; top: string[]; name: string; sub: string }
-  | { kind: 'bayMap'; map: BayMap }
+  | { kind: 'bayMap'; map: { draw(ctx: CanvasRenderingContext2D, local: number): void }; seconds?: number }
   | { kind: 'bayEnd'; info: BayEndInfo }
   | { kind: 'title'; info: DayInfo; look?: TitleLook }
   | { kind: 'titleText'; top: string[]; main: string; look?: TitleLook }
@@ -48,7 +48,7 @@ export function timelineItem(it: SceneItem): TimelineItem {
     case 'bayTitle':
       return { kind: 'still', duration: TITLE_SEC };
     case 'bayMap':
-      return { kind: 'still', duration: BAY_MAP_SEC };
+      return { kind: 'still', duration: it.seconds ?? BAY_MAP_SEC };
     case 'bayEnd':
       return { kind: 'still', duration: BAY_END_SEC };
     case 'route':

@@ -6,8 +6,8 @@ import { FilmText, loadDefaultLangs } from '../i18n';
 import { ClipReader, clipStill } from '../media/clip';
 import { preparePhoto } from '../media/photo';
 import {
-  BAY_CLIP_MAX, BAY_END_SEC, BAY_MAP_SEC, BAY_MAX_SEC, BayMap, approachTail, bayCards, bayShareText, clipWindow, kindText,
-  locationLabel, slotsFor, spreadCards, visitDates,
+  BAY_CLIP_MAX, BAY_END_SEC, BAY_MAP_SEC, BAY_MAX_SEC, BayMap, ROUND_MAP_SEC, RoundMap, approachTail, bayCards, bayShareText, clipWindow,
+  keyCard, kindText, locationLabel, roundShareText, roundTitle, slotsFor, spreadCards, stopCard, stopsText, visitDates, type BayCard,
 } from '../render/bayFilm';
 import { TITLE_SEC } from '../render/cards';
 import { exportMp4, pickCodec, type ExportProgress } from '../render/exportMp4';
@@ -124,6 +124,103 @@ export async function makeBayFilm(
     const safe = a.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Bucht';
     const file = new File([res.blob], `Buchtenfilm-${safe}${opts.preview ? '-vorschau' : ''}.mp4`, { type: 'video/mp4' });
     return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: bayShareText(a, cards, visited, pos, ft) };
+  } finally {
+    for (const it of items) {
+      if (it.kind === 'photo') it.photo.image.close();
+      else if (it.kind === 'clip') await it.clip.close();
+    }
+  }
+}
+
+// ---------- Buchten-Runde eines Törns ----------
+
+/** Clips je Bucht in der Runde */
+const ROUND_CLIP_SEC = 6;
+
+/** Ausschnitt einer Bucht für die Runde: ein Clip oder bis zu zwei Fotos */
+function stopShots(shots: BayShot[]): BayShot[] {
+  if (!shots.length) return [];
+  if (shots[0].kind === 'clip') return [shots[0]];
+  const photos = shots.filter((b) => b.kind === 'photo');
+  return photos.slice(0, 2);
+}
+
+function stopSeconds(b: BayShot): number {
+  return b.kind === 'photo' ? VIDEO.photoSec : Math.min(ROUND_CLIP_SEC, b.duration ?? ROUND_CLIP_SEC);
+}
+
+export function roundFilmSeconds(shotsPerStop: BayShot[][]): number {
+  return TITLE_SEC + ROUND_MAP_SEC + BAY_END_SEC + shotsPerStop.reduce((s, l) => s + stopShots(l).reduce((t, b) => t + stopSeconds(b), 0), 0);
+}
+
+export interface RoundFilmInput {
+  toern: Toern;
+  /** Plätze in Besuchsreihenfolge mit ihren Aufnahmen */
+  stops: { a: Anchorage; visits: Visit[]; shots: BayShot[] }[];
+  days: DayFilm[];
+  website: string;
+  style: StyleId;
+  music?: File | null;
+}
+
+export async function makeRoundFilm(
+  inp: RoundFilmInput,
+  onStep: (text: string, p?: ExportProgress, total?: number) => void,
+  opts: { preview?: boolean; signal?: AbortSignal } = {},
+): Promise<BayFilmResult> {
+  if (!(await pickCodec())) throw new Error('Dieses Gerät/dieser Browser kann kein Video kodieren. Bitte aktuelles Chrome verwenden.');
+  const ft = new FilmText(inp.toern.langs ?? loadDefaultLangs());
+  const dates = inp.days.filter((d) => d.toernId === inp.toern.id).map((d) => d.date).filter(Boolean).sort();
+  const range = dates.length ? ft.dateRange(dates[0], dates[dates.length - 1]) : [];
+  const stops = inp.stops.filter((s) => s.shots.length);
+  const items: SceneItem[] = [];
+  try {
+    onStep('Titelbild wird vorbereitet …');
+    const first = stops[0]?.shots[0];
+    let still: (CanvasImageSource & { width: number; height: number }) | null = null;
+    if (first?.kind === 'photo') still = (await preparePhoto(first.blob)).image;
+    else if (first) still = await clipStill(first.blob, first.trim, 0.5, 2160).catch(() => null);
+    const look = new TitleLook(still, DEFAULT_TITLE_STYLE, inp.toern.name.length * 5 + 1);
+    if (still && 'close' in still) (still as ImageBitmap).close();
+    items.push({ kind: 'bayTitle', look, top: range as string[], name: inp.toern.name, sub: `${roundTitle(ft)[0]} · ${stopsText(stops.length, ft)[0]}` });
+
+    onStep('Übersichtskarte wird vorbereitet …');
+    const head = [roundTitle(ft).join(' · '), stopsText(stops.length, ft)[0]].join('  ·  ');
+    items.push({ kind: 'bayMap', map: await RoundMap.create(stops.map((s) => s.a), head), seconds: ROUND_MAP_SEC });
+
+    const keys: { a: Anchorage; key: BayCard | null }[] = [];
+    for (const [i, st] of stops.entries()) {
+      onStep(`Bucht ${i + 1} von ${stops.length} wird vorbereitet …`);
+      const key = keyCard(st.a, ft);
+      keys.push({ a: st.a, key });
+      const shots = stopShots(st.shots);
+      const cards = [stopCard(i + 1, st.a, ft), ...(key ? [key] : [])];
+      const groups = spreadCards(cards, shots.map((b) => slotsFor(b.kind, stopSeconds(b))));
+      for (const [k, b] of shots.entries()) {
+        if (b.kind === 'photo') items.push({ kind: 'photo', photo: await preparePhoto(b.blob), info: groups[k] });
+        else {
+          const probe = await ClipReader.open(b.blob, b.trim);
+          const win = clipWindow(probe.duration, b.trim, ROUND_CLIP_SEC);
+          await probe.close();
+          items.push({ kind: 'clip', clip: await ClipReader.open(b.blob, win ?? b.trim), fit: 'pan', info: groups[k] });
+        }
+      }
+    }
+
+    items.push({ kind: 'bayEnd', info: { name: inp.toern.name, stars: 0, visited: (range.length ? range : ['']) as [string] | [string, string], website: inp.website } });
+
+    const plan = ensureCuts(emptyPlan(inp.style), items.length - 1);
+    const cuts = plan.cuts.slice(0, items.length - 1).map((c) => ({ transition: c.id, seconds: transitionSeconds(c.id, inp.style) }));
+    const scene = new Scene(items, cuts, ft);
+    let audio: AudioBuffer | null = null;
+    if (inp.music && !opts.preview) {
+      onStep('Musik wird angepasst …');
+      audio = await fitMusic(inp.music, scene.duration);
+    }
+    const res = await exportMp4(scene, (p) => onStep('', p, scene.duration), { signal: opts.signal, preview: opts.preview, audio });
+    const safe = inp.toern.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Toern';
+    const file = new File([res.blob], `Buchten-Runde-${safe}${opts.preview ? '-vorschau' : ''}.mp4`, { type: 'video/mp4' });
+    return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: roundShareText(inp.toern.name, keys, range.length ? (range as [string]) : [''], ft) };
   } finally {
     for (const it of items) {
       if (it.kind === 'photo') it.photo.image.close();

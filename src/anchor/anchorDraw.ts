@@ -128,7 +128,7 @@ export async function drawPlacesMap(
   const padLon = w / h > 1.3 ? 0.3 : 0;
   const { bg, proj } = await background(places, padLon);
   const pts = places.map((p) => proj(p.lon, p.lat));
-  const m = 70;
+  const m = 70 * Math.max(1, (o.scale ?? 1) * 0.9);
   let x0 = Math.min(...pts.map((p) => p.x)) - m, x1 = Math.max(...pts.map((p) => p.x)) + m;
   let y0 = Math.min(...pts.map((p) => p.y)) - m, y1 = Math.max(...pts.map((p) => p.y)) + m;
   const asp = w / h;
