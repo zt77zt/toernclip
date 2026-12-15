@@ -19,6 +19,7 @@ import { bayFactLines, shareFooter } from '../render/bayFilm';
 import { aiAvailable, AiError, formatCost, imagePart, loadAiSettings, TONES, type Tone } from '../ai/haiku';
 import { LANG_FULL } from '../ai/dayTexts';
 import { suggestBayTexts, type BayTextShot } from '../ai/bayTexts';
+import { fillAnchorage, type AnchorFill } from '../ai/anchorFill';
 import type { ExportProgress } from '../render/exportMp4';
 import { ExportCancelled } from '../render/exportMp4';
 import { keepAwake } from '../share';
@@ -63,6 +64,8 @@ export class AnchorPanel {
   private film: { key: string; abort: AbortController | null; res: BayFilmResult | null; url: string; preview: boolean; music: boolean } | null = null;
   private markers: MapMarker[] = [];
   private pdf: File | null = null;
+  /** freie Notiz für den KI-Helfer, bleibt beim Neuzeichnen der Notiz-Ansicht stehen */
+  private freeText = '';
   private editing: { a: Anchorage; id: string } | null = null;
   private loading: Promise<void> | null = null;
   private mapToken = 0;
@@ -785,7 +788,7 @@ export class AnchorPanel {
 
   // ---------- Eingabe ----------
 
-  private renderEdit(src: Anchorage): void {
+  private renderEdit(src: Anchorage, aiStatus = ''): void {
     const a: Anchorage = structuredClone(src);
     this.editing = { a, id: src.id };
     const seg = (key: 'kind' | 'hold' | 'swell', opts: { id: string; label: string }[]) =>
@@ -795,6 +798,15 @@ export class AnchorPanel {
       <div class="panel-head"><button class="back" type="button" data-back>‹ Zurück</button><h2>Ankerplatz-Notiz</h2></div>
       <div class="anc-form">
         ${visits.length ? `<p class="hint" style="margin-top:0">Aus ${visits.length === 1 ? 'dem Tag' : 'den Tagen'} ${visits.map((v) => fmtDate(v.date)).join(', ')}. Position ${posText(a.lat, a.lon)}.</p>` : `<p class="hint" style="margin-top:0">Position ${posText(a.lat, a.lon)} (Ende der GPX-Route).</p>`}
+        ${aiAvailable()
+          ? `<div class="bay-ai" id="ae-ai">
+          <span class="lbl">✨ Aus freier Notiz ausfüllen (KI-Helfer)</span>
+          <textarea id="ae-free" rows="3" maxlength="1500" placeholder="z. B. Sand mit Seegras, 5 bis 8 Meter, hält gut, offen nach Süden, Pizzeria Da Mario am Strand, früh kommen">${esc(this.freeText)}</textarea>
+          <button class="btn btn-secondary" type="button" id="ae-free-go">✨ Felder ausfüllen</button>
+          <div id="ae-free-res"></div>
+          <p class="hint" id="ae-free-status">${esc(aiStatus || 'Einfach erzählen, gern mit dem Mikrofon der Tastatur. Du siehst die Änderungen vorher. Kostet etwa 0,02 Cent.')}</p>
+        </div>`
+          : ''}
         <label class="field">Name<input type="text" id="ae-name" maxlength="60" value="${esc(a.name)}"></label>
         <span class="lbl">Liegeplatz</span>${seg('kind', KINDS.map((k) => ({ id: k.id, label: `${k.icon} ${k.label}` })))}
         <span class="lbl">Grund</span><div class="chips" id="ae-ground">${GROUNDS.map((g) => `<button type="button" class="chip ${a.ground.includes(g) ? 'on' : ''}" data-g="${g}">${a.ground.includes(g) ? '✓ ' : ''}${g}</button>`).join('')}</div>
@@ -867,7 +879,7 @@ export class AnchorPanel {
         $('ae-status').textContent = 'Das Foto ließ sich nicht lesen.';
       }
     });
-    $('ae-save').addEventListener('click', async () => {
+    const readForm = () => {
       const num = (id: string) => {
         const v = $<HTMLInputElement>(id).value.trim().replace(',', '.');
         const n = Number(v);
@@ -879,6 +891,13 @@ export class AnchorPanel {
       if (a.depthMin != null && a.depthMax != null && a.depthMax < a.depthMin) [a.depthMin, a.depthMax] = [a.depthMax, a.depthMin];
       a.resto = $<HTMLInputElement>('ae-resto').value.trim();
       a.notes = $<HTMLTextAreaElement>('ae-notes').value.trim();
+    };
+    if (document.getElementById('ae-free-go')) {
+      $<HTMLTextAreaElement>('ae-free').oninput = (e) => (this.freeText = (e.target as HTMLTextAreaElement).value);
+      $('ae-free-go').onclick = () => void this.fillFromText(a, readForm);
+    }
+    $('ae-save').addEventListener('click', async () => {
+      readForm();
       a.updatedAt = Date.now();
       try {
         await putAnchorage(a);
@@ -889,9 +908,75 @@ export class AnchorPanel {
       const i = this.places.findIndex((p) => p.id === a.id);
       if (i >= 0) this.places[i] = a;
       this.editing = null;
+      this.freeText = '';
       void this.updateTile();
       history.back();
     });
+  }
+
+  /** KI-Helfer: Felder aus der freien Notiz vorschlagen, Änderungen zum Abhaken zeigen */
+  private async fillFromText(a: Anchorage, readForm: () => void): Promise<void> {
+    const text = $<HTMLTextAreaElement>('ae-free').value.trim();
+    const status = $('ae-free-status');
+    const res = $('ae-free-res');
+    if (text.length < 4) {
+      status.textContent = 'Bitte erst ein paar Stichworte eintippen oder einsprechen.';
+      return;
+    }
+    const btn = $<HTMLButtonElement>('ae-free-go');
+    btn.disabled = true;
+    res.replaceChildren();
+    status.textContent = '✨ Der KI-Helfer liest deine Notiz …';
+    let fill: AnchorFill;
+    let cost = 0;
+    try {
+      const tid = this.visits.get(a.id)?.[0]?.toernId ?? null;
+      ({ fill, costUsd: cost } = await fillAnchorage(a, text, tid));
+    } catch (err) {
+      btn.disabled = false;
+      status.textContent = `⚠️ ${err instanceof AiError ? err.message : `Das hat nicht geklappt: ${(err as Error).message}`}`;
+      return;
+    }
+    btn.disabled = false;
+    readForm();
+    const lab = (list: { id: string; label: string }[], v: string) => list.find((x) => x.id === v)?.label ?? '–';
+    const depth = (x: { depthMin: number | null; depthMax: number | null }) =>
+      x.depthMin == null && x.depthMax == null ? '–' : x.depthMin === x.depthMax || x.depthMax == null ? `${x.depthMin ?? x.depthMax} m` : `${x.depthMin}–${x.depthMax} m`;
+    const dirs = (d: Dir[]) => (d.length ? d.map((x) => DIR_DE[x]).join(', ') : '–');
+    const kinds = KINDS.map((k) => ({ id: k.id as string, label: `${k.icon} ${k.label}` }));
+    const notes = fill.notes && !a.notes.includes(fill.notes) ? (a.notes ? `${a.notes} ${fill.notes}` : fill.notes) : undefined;
+    type Change = { key: string; label: string; from: string; to: string; apply: () => void };
+    const ch: Change[] = [];
+    if (fill.kind && fill.kind !== a.kind) ch.push({ key: 'kind', label: 'Liegeplatz', from: lab(kinds, a.kind), to: lab(kinds, fill.kind), apply: () => (a.kind = fill.kind!) });
+    if (fill.ground && fill.ground.join() !== a.ground.join()) ch.push({ key: 'ground', label: 'Grund', from: a.ground.join(', ') || '–', to: fill.ground.join(', '), apply: () => (a.ground = fill.ground!) });
+    if (fill.depthMin !== undefined && (fill.depthMin !== a.depthMin || fill.depthMax !== a.depthMax)) {
+      ch.push({ key: 'depth', label: 'Tiefe', from: depth(a), to: depth({ depthMin: fill.depthMin, depthMax: fill.depthMax ?? null }), apply: () => ((a.depthMin = fill.depthMin!), (a.depthMax = fill.depthMax ?? null)) });
+    }
+    if (fill.hold && fill.hold !== a.hold) ch.push({ key: 'hold', label: 'Halt', from: lab(HOLDS, a.hold), to: lab(HOLDS, fill.hold), apply: () => (a.hold = fill.hold!) });
+    if (fill.swell && fill.swell !== a.swell) ch.push({ key: 'swell', label: 'Schwell', from: lab(SWELLS, a.swell), to: lab(SWELLS, fill.swell), apply: () => (a.swell = fill.swell!) });
+    if (fill.shield && fill.shield.join() !== a.shield.join()) ch.push({ key: 'shield', label: 'Geschützt bei Wind aus', from: dirs(a.shield), to: dirs(fill.shield), apply: () => (a.shield = fill.shield!) });
+    if (fill.resto && fill.resto !== a.resto) ch.push({ key: 'resto', label: 'Restaurant', from: a.resto || '–', to: fill.resto, apply: () => (a.resto = fill.resto!) });
+    if (notes) ch.push({ key: 'notes', label: a.notes ? 'Notizen ergänzen' : 'Notizen', from: a.notes || '–', to: notes, apply: () => (a.notes = notes) });
+    if (fill.stars && fill.stars !== a.stars) ch.push({ key: 'stars', label: 'Bewertung', from: a.stars ? stars(a.stars) : '–', to: stars(fill.stars), apply: () => (a.stars = fill.stars!) });
+    if (!ch.length) {
+      status.textContent = `Nichts Neues gefunden, die Felder passen schon (${formatCost(cost)}).`;
+      return;
+    }
+    res.innerHTML = `<ul class="ae-fill">${ch
+      .map((c, i) => `<li><label class="bay-check"><input type="checkbox" data-i="${i}" checked><span><b>${esc(c.label)}</b><small>${esc(c.from)} → <em>${esc(c.to)}</em></small></span></label></li>`)
+      .join('')}</ul>
+      <div class="anc-btns"><button class="btn btn-primary" type="button" id="ae-free-ok">✓ Übernehmen</button><button class="btn btn-secondary" type="button" id="ae-free-no">Verwerfen</button></div>`;
+    status.textContent = `${ch.length} ${ch.length === 1 ? 'Änderung' : 'Änderungen'} gefunden (${formatCost(cost)}). Abhaken, was passt.`;
+    $('ae-free-no').onclick = () => {
+      res.replaceChildren();
+      status.textContent = 'Verworfen. Die Felder sind unverändert.';
+    };
+    $('ae-free-ok').onclick = () => {
+      const on = [...res.querySelectorAll<HTMLInputElement>('input[data-i]')].filter((x) => x.checked).map((x) => ch[Number(x.dataset.i)]);
+      readForm();
+      for (const c of on) c.apply();
+      this.renderEdit(a, on.length ? `✓ ${on.length} ${on.length === 1 ? 'Feld' : 'Felder'} übernommen. Bitte prüfen und unten speichern.` : 'Nichts übernommen.');
+    };
   }
 
   // ---------- PDF ----------
