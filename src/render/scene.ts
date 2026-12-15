@@ -14,12 +14,12 @@ import { drawPhoto } from './drawPhoto';
 import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
-import { activeSlot, BAY_END_SEC, BAY_MAP_SEC, drawBayEnd, drawBayInfo, type BayCard, type BayEndInfo } from './bayFilm';
+import { activeSlot, BAY_END_SEC, BAY_MAP_SEC, drawBayEnd, drawBayHead, drawBayInfo, type BayCard, type BayEndInfo } from './bayFilm';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
-  | { kind: 'photo'; photo: PreparedPhoto; caption?: string; info?: BayCard[][] }
-  | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit; info?: BayCard[][] }
+  | { kind: 'photo'; photo: PreparedPhoto; caption?: string; info?: BayCard[][]; head?: string }
+  | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit; info?: BayCard[][]; head?: string }
   | { kind: 'bayTitle'; look: TitleLook; top: string[]; name: string; sub: string }
   | { kind: 'bayMap'; map: { draw(ctx: CanvasRenderingContext2D, local: number): void }; seconds?: number }
   | { kind: 'bayEnd'; info: BayEndInfo }
@@ -194,8 +194,12 @@ export class Scene {
       const s = a.segment;
       const slot = activeSlot(it.info.length, a.local, s.fadeIn, s.end - s.start - s.fadeOut);
       drawBayInfo(ctx, it.info[slot.k], slot.alpha);
-    } else if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
+    } else if ((it.kind === 'photo' || it.kind === 'clip') && it.caption && !it.head) {
       drawCaption(ctx, this.ft.own(it.caption), textAlpha(a));
+    }
+    if ((it.kind === 'photo' || it.kind === 'clip') && it.head) {
+      const head = this.ft.own(it.head);
+      if (head.length) drawBayHead(ctx, head, textAlpha(a));
     }
     ctx.globalAlpha = 1;
   }

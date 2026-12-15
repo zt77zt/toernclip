@@ -113,15 +113,16 @@ export async function makeBayFilm(
     // Aufnahmen mit Infos
     for (const [i, b] of inp.shots.entries()) {
       onStep(`Aufnahme ${i + 1} von ${inp.shots.length} wird vorbereitet …`);
-      if (b.kind === 'photo') items.push({ kind: 'photo', photo: await preparePhoto(b.blob), caption: b.caption, info: groups[i] });
+      const head = ai.captions[b.id]?.trim() || undefined;
+      if (b.kind === 'photo') items.push({ kind: 'photo', photo: await preparePhoto(b.blob), caption: b.caption, info: groups[i], head });
       else {
         const clip = await ClipReader.open(b.blob, clipWindow(b.duration ?? 0, b.trim, clipMax) ?? b.trim);
         // gespeicherte Länge kann fehlen: dann hier kürzen
         const win = clip.duration > clipMax + 0.05 ? clipWindow(clip.duration, b.trim, clipMax) : null;
         if (win) {
           await clip.close();
-          items.push({ kind: 'clip', clip: await ClipReader.open(b.blob, win), caption: b.caption, fit: 'pan', info: groups[i] });
-        } else items.push({ kind: 'clip', clip, caption: b.caption, fit: 'pan', info: groups[i] });
+          items.push({ kind: 'clip', clip: await ClipReader.open(b.blob, win), caption: b.caption, fit: 'pan', info: groups[i], head });
+        } else items.push({ kind: 'clip', clip, caption: b.caption, fit: 'pan', info: groups[i], head });
       }
     }
 

@@ -75,6 +75,13 @@ export interface BayAi {
   tone: string;
   costUsd: number;
   at: number;
+  /** Bildunterschriften oben im Bild je Aufnahme (Kennung der Buchten-Aufnahme), nur mit „Bilder mitschicken“ */
+  captions?: Record<string, string>;
+  useCaptions?: boolean;
+  /** Aufnahmen, auf denen Personen zu sehen sein könnten, mit kurzem Hinweis */
+  people?: Record<string, string>;
+  /** vorgeschlagene Reihenfolge der Aufnahmen */
+  order?: string[];
 }
 
 export function aiLangsKey(l: { primary: string; second: string | null }): string {
@@ -86,13 +93,17 @@ export function aiSrcKey(a: Pick<Anchorage, 'notes' | 'resto'>): string {
 }
 
 /** Was der Film von den KI-Texten nutzt: nur passende Sprache, Einblendungen nur bei unveränderten Notizen */
-export function aiForFilm(a: Anchorage, l: { primary: string; second: string | null }): { intro: string; cards: { notes: string[]; resto: string } | null; share: string } {
+export function aiForFilm(
+  a: Anchorage,
+  l: { primary: string; second: string | null },
+): { intro: string; cards: { notes: string[]; resto: string } | null; share: string; captions: Record<string, string> } {
   const x = a.ai;
-  if (!x || x.langs !== aiLangsKey(l)) return { intro: '', cards: null, share: '' };
+  if (!x || x.langs !== aiLangsKey(l)) return { intro: '', cards: null, share: '', captions: {} };
   return {
     intro: x.useIntro ? x.intro.trim() : '',
     cards: x.useCards && x.src === aiSrcKey(a) ? { notes: x.notes.map((n) => n.trim()).filter(Boolean), resto: x.resto.trim() } : null,
     share: x.useShare ? x.share.trim() : '',
+    captions: x.useCaptions !== false && x.captions ? x.captions : {},
   };
 }
 
