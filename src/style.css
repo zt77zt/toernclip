@@ -412,3 +412,10 @@ body.so-open { overflow: hidden; }
 .bay-tools { display: flex; gap: 4px; }
 .bay-tools .icon-btn { width: 40px; height: 44px; }
 .bay-add { display: flex; align-items: center; justify-content: center; margin-top: 6px; }
+.bay-film { margin-top: 22px; padding-top: 6px; border-top: 1px solid #2c5378; }
+.bay-film select { width: 100%; min-height: 48px; margin-top: 6px; border-radius: 12px; border: 1px solid #2c5378; background: #0e2740; color: var(--fg); font: inherit; padding: 0 10px; }
+.bay-film video { width: 100%; max-height: 60vh; border-radius: 14px; background: #000; display: block; margin-top: 14px; }
+.bay-film textarea { width: 100%; box-sizing: border-box; font-size: 0.9rem; }
+.bay-film #bf-progress .progress { margin-top: 14px; }
+.bay-film .lbl { display: block; color: var(--muted); font-size: 0.85rem; margin: 14px 0 6px; }
+.bay-film #bf-copy { margin-top: 8px; }
