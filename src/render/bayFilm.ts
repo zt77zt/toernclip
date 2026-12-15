@@ -259,6 +259,38 @@ export function drawBayInfo(ctx: CanvasRenderingContext2D, cards: BayCard[], alp
   ctx.restore();
 }
 
+/** Bildunterschrift oben im Bild (Buchtenfilm), unten stehen die Info-Tafeln */
+export function drawBayHead(ctx: CanvasRenderingContext2D, text: Bi, alpha: number): void {
+  if (alpha <= 0 || !text[0]) return;
+  const W = VIDEO.width;
+  const maxW = W - 160;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  const g = ctx.createLinearGradient(0, 0, 0, 520);
+  g.addColorStop(0, 'rgba(0,0,0,0.5)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, 520);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 3;
+  const main = fitText(ctx, text[0], 800, maxW, 2, 66, 46);
+  let y = 190 + (1 - alpha) * -16;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(800, main.size);
+  main.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + i * main.size * 1.15, maxW + 40));
+  y += main.lines.length * main.size * 1.15 + 10;
+  if (text[1]) {
+    const sub = fitText(ctx, text[1], 400, maxW, 2, 42, 32);
+    ctx.fillStyle = MUTED;
+    ctx.font = 'italic ' + font(400, sub.size);
+    sub.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + i * sub.size * 1.2, maxW + 40));
+  }
+  ctx.restore();
+}
+
 // ---------- Lage auf der Seekarte ----------
 
 /** Die letzten Kilometer der Anfahrt (Ende der GPX-Route des Tages) */

@@ -425,3 +425,6 @@ body.so-open { overflow: hidden; }
 .bay-ai-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .bay-ai-row select { margin-top: 0; }
 .bay-ai-warn { color: #ffcf7a; margin: 0; }
+.bay-warn { grid-column: 1 / -1; font-style: normal; font-size: 0.85rem; font-weight: 700; color: #ffcf7a; padding: 0 4px 2px; }
+.bay-ai-caps { display: grid; gap: 8px; }
+.bay-ai-cap { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: center; }

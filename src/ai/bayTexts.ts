@@ -1,12 +1,14 @@
 /**
  * KI-Texte für den Buchtenfilm (optional, wie Schritt 7): Einleitungssatz, kurze Einblendungen aus den
  * eigenen Notizen, Übersetzung in die zweite Filmsprache und Text für Instagram oder YouTube.
- * Gesendet werden nur Name, Position und Steckbrief der Bucht, keine GPX-Punkte, Bilder oder Videos.
+ * Mit Bildern zusätzlich Bildunterschriften, Personen-Hinweis und Reihenfolge-Vorschlag.
+ * Gesendet werden Name, Position und Steckbrief der Bucht, auf Wunsch kleine Vorschaubilder der
+ * freigegebenen Aufnahmen (bei Clips ein Standbild); keine GPX-Punkte und keine Videos.
  */
 import { z } from 'zod';
 import type { FilmLangs } from '../i18n';
 import { aiLangsKey, aiSrcKey, type Anchorage, type BayAi } from '../anchor/anchorage';
-import { ask, TONES, type Tone } from './haiku';
+import { ask, TONES, type ImagePart, type Tone } from './haiku';
 import { clip, LANG_FULL, langRule } from './dayTexts';
 
 const SYSTEM =
@@ -15,14 +17,27 @@ const SYSTEM =
   'Erfinde nichts: keine Tiefen, Grundarten, Einrichtungen, Restaurants, Preise, Tiere oder Geschichte, die nicht in den Angaben stehen. ' +
   'Ortsnamen bleiben unübersetzt. Keine Anführungszeichen um den ganzen Text. Keine Empfehlung zur Navigation.';
 
-const Schema = z.object({
+const Base = {
   intro: z.string(),
   notes: z.array(z.string()),
   resto: z.string(),
   youtubeTitle: z.string(),
   post: z.string(),
   hashtags: z.array(z.string()),
+};
+const Schema = z.object(Base);
+const ShotSchema = z.object({
+  ...Base,
+  shots: z.array(z.object({ shot: z.number().int(), caption: z.string(), people: z.boolean(), peopleNote: z.string() })),
+  order: z.array(z.number().int()),
 });
+
+/** Aufnahme mit kleinem Vorschaubild für den KI-Helfer */
+export interface BayTextShot {
+  id: string;
+  kind: 'photo' | 'clip';
+  image: ImagePart;
+}
 
 export interface BayTextInput {
   place: Anchorage;
@@ -32,6 +47,8 @@ export interface BayTextInput {
   tone: Tone;
   /** Schluss des Teilen-Texts (Position, Hinweis „Keine Navigationsgrundlage“), kommt von der App */
   footer: string;
+  /** Aufnahmen in Filmreihenfolge, nur mit „Bilder mitschicken“ */
+  shots?: BayTextShot[];
   toernId?: string | null;
 }
 
@@ -44,12 +61,26 @@ export async function suggestBayTexts(i: BayTextInput): Promise<BayAi> {
   const tone = TONES.find((t) => t.id === i.tone)?.prompt ?? TONES[0].prompt;
   const main = LANG_FULL[i.langs.primary];
   const hasNotes = a.notes.trim().length > 0;
+  const shots = i.shots ?? [];
+  const content: (string | ImagePart)[] = [
+    `Angaben zum Platz:\nName: ${a.name}\n${i.facts.join('\n')}`,
+    `Eigene Notizen des Skippers: ${a.notes.trim() || '(keine)'}`,
+    `Restaurant laut Skipper: ${a.resto.trim() || '(keins)'}`,
+  ];
+  shots.forEach((b, k) => content.push(`Aufnahme ${k + 1} (${b.kind === 'photo' ? 'Foto' : 'Drohnen- oder Videoclip, Standbild'}):`, b.image));
+  const shotRules = shots.length
+    ? `- shots: genau ${shots.length} Einträge, einer pro Aufnahme (shot = Nummer 1 bis ${shots.length}). ` +
+      `caption: kurze Bildunterschrift oben im Bild, 2 bis 6 Wörter, nur was wirklich zu sehen ist und für Segler interessant ist ` +
+      `(Wasser, Grund, Strand, Felsen, Boote, Ufer). ${langRule(i.langs, 40)} ` +
+      'people: true, wenn auf dem Bild ein Mensch zu sehen ist oder zu sehen sein könnte (Gesicht, Körper, auch klein am Strand oder an Bord), sonst false. ' +
+      'Im Zweifel true. peopleNote: wo, höchstens 6 Wörter auf Deutsch, sonst leer.\n' +
+      `- order: alle Aufnahme-Nummern 1 bis ${shots.length} in der besten Reihenfolge für den Film: ` +
+      'erst der Überblick (Drohne hoch oben, ganze Bucht), dann näher heran, Details, Strand oder Restaurant zum Schluss.\n'
+    : '';
   const { data, costUsd } = await ask({
     system: SYSTEM,
     content: [
-      `Angaben zum Platz:\nName: ${a.name}\n${i.facts.join('\n')}`,
-      `Eigene Notizen des Skippers: ${a.notes.trim() || '(keine)'}`,
-      `Restaurant laut Skipper: ${a.resto.trim() || '(keins)'}`,
+      ...content,
       'Schreibe:\n' +
         `- intro: ein Satz, der den Platz den Zuschauern vorstellt, nur aus den Angaben und Notizen. ${langRule(i.langs, 70)}\n` +
         `- notes: ${hasNotes ? '1 bis 3' : '0'} kurze Einblendungen für die Info-Tafeln im Film, nur aus den eigenen Notizen. ` +
@@ -60,12 +91,31 @@ export async function suggestBayTexts(i: BayTextInput): Promise<BayAi> {
         `- post: Beschreibung für Instagram oder YouTube auf ${main}, 3 bis 6 kurze Zeilen mit den wichtigsten Angaben für andere Segler ` +
         'und ein paar passenden Emojis. Ohne Hashtags, ohne Position, ohne Hinweis zur Navigation (das fügt die App an).\n' +
         `- hashtags: 6 bis 10 Hashtags ohne #, auf ${main} und Englisch, mit dem Namen des Platzes; die Region nur, wenn du sie sicher kennst.\n` +
+        shotRules +
         `Ton: ${tone}.`,
     ],
-    schema: Schema,
-    maxTokens: 4000,
+    schema: (shots.length ? ShotSchema : Schema) as z.ZodType<z.infer<typeof Schema> & Partial<z.infer<typeof ShotSchema>>>,
+    maxTokens: shots.length ? 6000 : 4000,
     toernId: i.toernId,
   });
+  const captions: Record<string, string> = {};
+  const people: Record<string, string> = {};
+  for (const x of data.shots ?? []) {
+    const b = shots[x.shot - 1];
+    if (!b) continue;
+    if (x.caption.trim()) captions[b.id] = clip(x.caption.trim(), 100);
+    if (x.people) people[b.id] = clip(x.peopleNote.trim() || 'Person im Bild', 60);
+  }
+  const seen = new Set<string>();
+  const order: string[] = [];
+  for (const n of data.order ?? []) {
+    const b = shots[n - 1];
+    if (b && !seen.has(b.id)) {
+      seen.add(b.id);
+      order.push(b.id);
+    }
+  }
+  for (const b of shots) if (!seen.has(b.id)) order.push(b.id);
   const tags = [...new Set(data.hashtags.map(tagOf).filter((t) => t.length > 1))].slice(0, 12).map((t) => `#${t}`);
   const share = [clip(data.youtubeTitle.trim(), 100), '', clip(data.post.trim(), 900), '', i.footer, '', tags.join(' ')]
     .join('\n')
@@ -85,5 +135,6 @@ export async function suggestBayTexts(i: BayTextInput): Promise<BayAi> {
     tone: i.tone,
     costUsd,
     at: Date.now(),
+    ...(shots.length ? { captions, useCaptions: true, people, order } : {}),
   };
 }
