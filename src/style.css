@@ -427,6 +427,9 @@ body.so-open { overflow: hidden; }
 .bay-ai-warn { color: #ffcf7a; margin: 0; }
 .bay-warn { grid-column: 1 / -1; font-style: normal; font-size: 0.85rem; font-weight: 700; color: #ffcf7a; padding: 0 4px 2px; }
 .bay-ai-caps { display: grid; gap: 8px; }
+.rf-lines { display: grid; gap: 4px; }
+.rf-lines .field { margin-top: 4px; }
+.bay-ai .field textarea { font-weight: 400; }
 .ae-fill { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .ae-fill .bay-check { align-items: flex-start; }
 .ae-fill .bay-check input { margin-top: 2px; }
