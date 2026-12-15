@@ -264,3 +264,110 @@ export const flash: TransitionDef = {
     }
   },
 };
+
+// ---------------------------------------------------------------- Zoom-Slide
+
+let zsBg: CanvasRenderingContext2D | null = null;
+/** Kleine Fläche für den unscharfen Hintergrund (Bild klein zeichnen und groß aufziehen = billige Unschärfe). */
+function zsBackground(w: number, h: number): CanvasRenderingContext2D {
+  const bw = Math.max(8, Math.round(w / 24));
+  const bh = Math.max(8, Math.round(h / 24));
+  if (!zsBg || zsBg.canvas.width !== bw || zsBg.canvas.height !== bh) {
+    zsBg = Object.assign(document.createElement('canvas'), { width: bw, height: bh }).getContext('2d')!;
+  }
+  return zsBg;
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** Karte mit abgerundeten Ecken; r = 0 zeichnet das Bild ohne Rahmen. */
+function card(ctx: CanvasRenderingContext2D, img: CanvasImageSource, x: number, y: number, cw: number, ch: number, r: number): void {
+  if (r < 0.5) {
+    ctx.drawImage(img, x, y, cw, ch);
+    return;
+  }
+  ctx.save();
+  roundRectPath(ctx, x, y, cw, ch, r);
+  ctx.clip();
+  ctx.drawImage(img, x, y, cw, ch);
+  ctx.restore();
+}
+
+/**
+ * Zoom-Slide: Bild A zieht sich zur Karte zusammen, die Karten gleiten mit Bewegungsunschärfe nach links,
+ * Bild B zoomt wieder auf volle Größe. Dahinter ein unscharfer, abgedunkelter Hintergrund aus beiden Bildern.
+ */
+export const zoomSlide: TransitionDef = {
+  id: 'zoom-slide',
+  name: 'Zoom-Slide',
+  category: 'klassisch',
+  duration: 1.2,
+  fn(ctx, a, b, p, w, h) {
+    // Verkleinern 0..0,3, Gleiten 0,18..0,82, Vergrößern 0,7..1 (überlappend, damit es fließt)
+    const shrink = smooth(p / 0.3) * (1 - smooth((p - 0.7) / 0.3));
+    const s = 1 - 0.2 * shrink;
+    const t = clamp01((p - 0.18) / 0.64);
+    const e = easeInOutCubic(t);
+    // Geschwindigkeit (Ableitung von easeInOutCubic), für die Bewegungsunschärfe
+    const v = t > 0 && t < 1 ? (t < 0.5 ? 12 * t * t : 3 * Math.pow(-2 * t + 2, 2)) / 3 : 0;
+
+    const cw = w * s;
+    const ch = h * s;
+    const gap = w * 0.05;
+    const pitch = cw + gap;
+    const y = (h - ch) / 2;
+    const ax = (w - cw) / 2 - e * pitch;
+    const bx = ax + pitch;
+    const r = 44 * shrink;
+
+    // Hintergrund: unscharf, dunkel, wandert mit
+    const g = zsBackground(w, h);
+    g.globalAlpha = 1;
+    g.drawImage(a, 0, 0, g.canvas.width, g.canvas.height);
+    g.globalAlpha = e;
+    g.drawImage(b, 0, 0, g.canvas.width, g.canvas.height);
+    g.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(g.canvas, -w * 0.05, -h * 0.05, w * 1.1, h * 1.1);
+    ctx.fillStyle = `rgba(0, 0, 0, ${0.5 * shrink})`;
+    ctx.fillRect(0, 0, w, h);
+
+    // Schatten unter den Karten
+    if (shrink > 0.01) {
+      ctx.save();
+      ctx.shadowColor = `rgba(0, 0, 0, ${0.55 * shrink})`;
+      ctx.shadowBlur = 50;
+      ctx.shadowOffsetY = 18;
+      ctx.fillStyle = '#000';
+      for (const x of [ax, bx]) {
+        if (x + cw < 0 || x > w) continue;
+        roundRectPath(ctx, x, y, cw, ch, r);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Bewegungsunschärfe: abgeschwächte Kopien hinter der Bewegungsrichtung
+    const blur = v * pitch * 0.045;
+    if (blur > 1) {
+      const n = 4;
+      for (let k = n; k >= 1; k--) {
+        ctx.globalAlpha = 0.22;
+        const off = (k / n) * blur;
+        if (ax + off < w) card(ctx, a, ax + off, y, cw, ch, r);
+        if (bx + off < w) card(ctx, b, bx + off, y, cw, ch, r);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (ax + cw > 0) card(ctx, a, ax, y, cw, ch, r);
+    if (bx < w) card(ctx, b, bx, y, cw, ch, r);
+  },
+};

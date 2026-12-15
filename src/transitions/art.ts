@@ -81,7 +81,7 @@ function noise(x: number, y: number): number {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-function fbm(x: number, y: number, oct = 4): number {
+export function fbm(x: number, y: number, oct = 4): number {
   let s = 0;
   let amp = 0.5;
   let f = 1;
