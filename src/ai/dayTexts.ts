@@ -249,7 +249,7 @@ const TRANSITION_MOODS: Record<string, string> = {
   drop: 'Wassertropfen: ruhiges Wasser, Bucht, Spiegelung, Badestopp',
   flag: 'Flagge im Wind: Wind, Segeln, Abfahrt, Gastlandflagge, Hafen',
   sand: 'Sand und Gischt: Strand, Wind, Gischt, Abschied am Ende',
-  cloud: 'Wolken: Flug durch die Wolken, Drohnenbild, Himmel, Weite, Ankunft von oben, Tageswechsel',
+  cloud: 'Wolkenflug: Flug durch die Wolken, Drohnenbild, Himmel, Weite, Ankunft von oben, Tageswechsel',
   watercolor: 'Aquarell: künstlerisch, verträumt, Landschaft, Bucht, Küste, Farben, ruhiger Moment',
   ink: 'Tusche im Wasser: künstlerisch, geheimnisvoll, Abend, Dämmerung, Nacht, Stimmungswechsel',
   brush: 'Pinselstrich: künstlerisch, lebendig, Farbe, neuer Ort, Landschaft wird gemalt',
