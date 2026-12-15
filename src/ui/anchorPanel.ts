@@ -12,7 +12,8 @@ import { makeHandbook } from '../anchor/handbook';
 import { clipStill } from '../media/clip';
 import { toDataUrl } from '../media/thumb';
 import { canShareFile, downloadFile, shareFile } from '../share';
-import { listAllDays, listAnchorages, listToerns, putAnchorage, type DayFilm, type Toern } from '../store/db';
+import { deleteBayShot, listAllDays, listAnchorages, listBayShots, listToerns, putAnchorage, putBayShot, type DayFilm, type Toern } from '../store/db';
+import { makeBayShot, placeOfShot, shotsOf, shotsSizeMB, type BayShot } from '../anchor/bayShots';
 import { openPanelIn, pushSub } from './nav';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -35,6 +36,7 @@ export class AnchorPanel {
   private days: DayFilm[] = [];
   private toerns: Toern[] = [];
   private visits = new Map<string, Visit[]>();
+  private shots: BayShot[] = [];
   private markers: MapMarker[] = [];
   private pdf: File | null = null;
   private editing: { a: Anchorage; id: string } | null = null;
@@ -94,10 +96,32 @@ export class AnchorPanel {
         this.places.push(a);
       }
       this.visits = visitsOf(this.places, this.days, this.toerns);
+      await this.pinShots();
     })().finally(() => {
       this.loading = null;
     });
     return this.loading;
+  }
+
+  /**
+   * Buchten-Aufnahmen laden und neu abgelegte ihrem Platz fest zuordnen (Ende bzw. Anfang der
+   * GPX-Route ihres Tages). Aufnahmen, deren Tag gelöscht wurde, bevor sie zugeordnet waren, fallen weg.
+   */
+  private async pinShots(): Promise<void> {
+    this.shots = await listBayShots();
+    const days = new Map(this.days.map((d) => [d.id, d]));
+    const live = this.live();
+    for (const b of this.shots) {
+      if (b.anchorageId) continue;
+      const a = placeOfShot(b, days, live);
+      if (a) {
+        b.anchorageId = a.id;
+        await putBayShot(b);
+      } else if (b.dayId && !days.has(b.dayId)) {
+        await deleteBayShot(b.id);
+      }
+    }
+    this.shots = this.shots.filter((b) => b.anchorageId || (b.dayId && days.has(b.dayId)));
   }
 
   async refresh(): Promise<void> {
@@ -282,11 +306,13 @@ export class AnchorPanel {
         ${visits.length ? `<h3>⛵ Besuche</h3><ul class="anc-visits">${visits.map((v) => `<li>${fmtDate(v.date)}${v.toernName ? ` · ${esc(v.toernName)}${v.start ? ', Start' : v.dayNo ? `, Tag ${v.dayNo}` : ''}` : ''}</li>`).join('')}</ul>` : ''}
         <p class="hint">Position: ${posText(a.lat, a.lon)}</p>
       </div>
+      <div class="anc-sec bay-shots" id="anc-shots"></div>
       <div class="anc-btns">
         <button class="btn btn-primary" type="button" id="anc-edit-btn">✏️ Bearbeiten</button>
         <a class="btn btn-secondary" href="geo:${q}?q=${q}(${encodeURIComponent(a.name)})">🧭 In Karten-App</a>
       </div>
       <button class="btn btn-secondary" type="button" id="anc-del-btn" style="margin-top:22px">🗑️ Platz löschen</button>`;
+    this.renderShots(a);
     $('anc-edit-btn').onclick = () => this.openEdit(a.id);
     $('anc-del-btn').onclick = async () => {
       if (!window.confirm(`„${a.name}“ mit allen Notizen löschen? Er wird auch nicht wieder automatisch angelegt.`)) return;
@@ -297,6 +323,98 @@ export class AnchorPanel {
       void this.updateTile();
       history.back();
     };
+  }
+
+  // ---------- Aufnahmen für den Buchtenfilm ----------
+
+  private renderShots(a: Anchorage, status = ''): void {
+    const box = document.getElementById('anc-shots');
+    if (!box) return;
+    const list = shotsOf(a.id, this.shots);
+    const sec = (n: number) => `${Math.round(n)} s`;
+    const clipSec = list.reduce((s, b) => s + (b.kind === 'clip' ? (b.duration ?? 0) : 0), 0);
+    const nPhoto = list.filter((b) => b.kind === 'photo').length;
+    const sum = list.length
+      ? `${nPhoto ? `${nPhoto} ${nPhoto === 1 ? 'Foto' : 'Fotos'}` : ''}${nPhoto && list.length > nPhoto ? ', ' : ''}${list.length > nPhoto ? `${list.length - nPhoto} ${list.length - nPhoto === 1 ? 'Clip' : 'Clips'} (${sec(clipSec)})` : ''} · ${shotsSizeMB(list).toLocaleString('de-DE', { maximumFractionDigits: 0 })} MB`
+      : '';
+    box.innerHTML = `
+      <h3>🎬 Aufnahmen für den Buchtenfilm${list.length ? ` (${list.length})` : ''}</h3>
+      ${list.length
+        ? `<p class="hint" style="margin-top:0">${sum}</p><ul class="bay-list">${list
+            .map(
+              (b, i) => `<li data-shot="${esc(b.id)}">
+                <span class="bay-pic">${b.thumb ? `<img src="${b.thumb}" alt="">` : ''}${b.kind === 'clip' ? `<em>▶ ${sec(b.duration ?? 0)}</em>` : ''}</span>
+                <span class="bay-txt"><b>${i + 1} · ${b.kind === 'clip' ? 'Clip' : 'Foto'}</b><small>${esc(b.caption || b.name)}</small></span>
+                <span class="bay-tools">
+                  <button class="icon-btn" type="button" data-act="up" aria-label="Nach oben"${i === 0 ? ' disabled' : ''}>▲</button>
+                  <button class="icon-btn" type="button" data-act="down" aria-label="Nach unten"${i === list.length - 1 ? ' disabled' : ''}>▼</button>
+                  <button class="icon-btn" type="button" data-act="del" aria-label="Entfernen">✕</button>
+                </span></li>`,
+            )
+            .join('')}</ul>`
+        : `<p class="hint" style="margin-top:0">Noch keine. Beim Tagesfilm unter einer Aufnahme „⚓ Auch in den Buchtenfilm“ anhaken (Fotos mit Crew einfach nicht) oder hier aus der Galerie hinzufügen.</p>`}
+      <label class="btn btn-secondary bay-add">＋ Aus der Galerie hinzufügen<input type="file" accept="image/*,video/*" multiple hidden id="anc-shot-file"></label>
+      <p class="hint" id="anc-shot-status">${esc(status)}</p>`;
+    box.querySelector('.bay-list')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+      const id = btn?.closest<HTMLElement>('[data-shot]')?.dataset.shot;
+      if (!btn || !id) return;
+      void this.shotAction(a, id, btn.dataset.act as 'up' | 'down' | 'del');
+    });
+    $<HTMLInputElement>('anc-shot-file').addEventListener('change', (e) => {
+      const files = [...((e.target as HTMLInputElement).files ?? [])];
+      if (files.length) void this.addShots(a, files);
+    });
+  }
+
+  private async shotAction(a: Anchorage, id: string, act: 'up' | 'down' | 'del'): Promise<void> {
+    const list = shotsOf(a.id, this.shots);
+    const i = list.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    if (act === 'del') {
+      if (!window.confirm('Diese Aufnahme aus dem Buchtenfilm entfernen? Der Tagesfilm bleibt, wie er ist.')) return;
+      await deleteBayShot(id);
+      this.shots = this.shots.filter((b) => b.id !== id);
+    } else {
+      const j = act === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      // Reihenfolge neu durchnummerieren, damit gleiche Werte nicht stören
+      for (const [k, b] of list.entries()) {
+        if (b.order !== k) {
+          b.order = k;
+          await putBayShot(b);
+        }
+      }
+    }
+    this.renderShots(a);
+  }
+
+  private async addShots(a: Anchorage, files: File[]): Promise<void> {
+    const input = document.getElementById('anc-shot-file') as HTMLInputElement | null;
+    if (input) input.disabled = true;
+    const status = () => document.getElementById('anc-shot-status');
+    const last = shotsOf(a.id, this.shots).at(-1)?.order ?? 0;
+    let ok = 0;
+    for (const [i, f] of files.entries()) {
+      const kind = f.type.startsWith('video/') ? 'clip' : f.type.startsWith('image/') ? 'photo' : null;
+      if (!kind) continue;
+      const head = `Aufnahme ${i + 1} von ${files.length} wird abgelegt`;
+      status()!.textContent = `${head} …`;
+      try {
+        const b = await makeBayShot({ kind, file: f, caption: '' }, { anchorageId: a.id }, last + 1 + i, (p) => {
+          const el = status();
+          if (el) el.textContent = `${head} … ${Math.round(p * 100)} %`;
+        });
+        await putBayShot(b);
+        this.shots.push(b);
+        ok++;
+      } catch (err) {
+        console.warn('Aufnahme nicht abgelegt:', err);
+      }
+    }
+    const bad = files.length - ok;
+    this.renderShots(a, `${ok} ${ok === 1 ? 'Aufnahme' : 'Aufnahmen'} hinzugefügt.${bad ? ` ${bad} ließ${bad === 1 ? '' : 'en'} sich nicht lesen.` : ''}`);
   }
 
   // ---------- Eingabe ----------
