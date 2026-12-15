@@ -427,4 +427,10 @@ body.so-open { overflow: hidden; }
 .bay-ai-warn { color: #ffcf7a; margin: 0; }
 .bay-warn { grid-column: 1 / -1; font-style: normal; font-size: 0.85rem; font-weight: 700; color: #ffcf7a; padding: 0 4px 2px; }
 .bay-ai-caps { display: grid; gap: 8px; }
+.ae-fill { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ae-fill .bay-check { align-items: flex-start; }
+.ae-fill .bay-check input { margin-top: 2px; }
+.ae-fill b { display: block; }
+.ae-fill small { display: block; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.ae-fill em { font-style: normal; color: var(--fg); font-weight: 600; }
 .bay-ai-cap { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: center; }
