@@ -11,6 +11,7 @@ import {
 } from '../render/bayFilm';
 import { TITLE_SEC } from '../render/cards';
 import { exportMp4, pickCodec, type ExportProgress } from '../render/exportMp4';
+import { fitMusic } from '../media/music';
 import { Scene, type SceneItem } from '../render/scene';
 import { DEFAULT_TITLE_STYLE, TitleLook } from '../render/titleLook';
 import type { DayFilm, Toern } from '../store/db';
@@ -27,6 +28,8 @@ export interface BayFilmInput {
   toerns: Toern[];
   website: string;
   style: StyleId;
+  /** optionale Musik (sonst stumm); wird an die Filmlänge angepasst */
+  music?: File | null;
 }
 
 export interface BayFilmResult {
@@ -112,7 +115,12 @@ export async function makeBayFilm(
     const plan = ensureCuts(emptyPlan(inp.style), items.length - 1);
     const cuts = plan.cuts.slice(0, items.length - 1).map((c) => ({ transition: c.id, seconds: transitionSeconds(c.id, inp.style) }));
     const scene = new Scene(items, cuts, ft);
-    const res = await exportMp4(scene, (p) => onStep('', p, scene.duration), { signal: opts.signal, preview: opts.preview });
+    let audio: AudioBuffer | null = null;
+    if (inp.music && !opts.preview) {
+      onStep('Musik wird angepasst …');
+      audio = await fitMusic(inp.music, scene.duration);
+    }
+    const res = await exportMp4(scene, (p) => onStep('', p, scene.duration), { signal: opts.signal, preview: opts.preview, audio });
     const safe = a.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Bucht';
     const file = new File([res.blob], `Buchtenfilm-${safe}${opts.preview ? '-vorschau' : ''}.mp4`, { type: 'video/mp4' });
     return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: bayShareText(a, cards, visited, pos, ft) };
