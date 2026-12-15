@@ -46,6 +46,8 @@ export class AnchorPanel {
   private visits = new Map<string, Visit[]>();
   private shots: BayShot[] = [];
   /** Buchtenfilm in Arbeit bzw. fertig (gehört zu placeId) */
+  /** Musik für Buchtenfilme (nur im Speicher, bis die App neu geladen wird) */
+  private music: File | null = null;
   private film: { placeId: string; abort: AbortController | null; res: BayFilmResult | null; url: string; preview: boolean } | null = null;
   private markers: MapMarker[] = [];
   private pdf: File | null = null;
@@ -386,8 +388,14 @@ export class AnchorPanel {
     return `
       <div class="bay-film">
         <h3>🎬 Buchtenfilm</h3>
-        <p class="hint" style="margin-top:0">Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${sec} s, Hochformat, ohne Ton. Clips laufen hier höchstens 8 s.</p>
+        <p class="hint" style="margin-top:0">Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${sec} s, Hochformat. Clips laufen hier höchstens 8 s.</p>
         <label class="field">Übergänge<select id="bf-style">${STYLES.map((st) => `<option value="${st.id}"${st.id === style ? ' selected' : ''}>${esc(st.name)}</option>`).join('')}</select></label>
+        <span class="lbl">Musik (optional, sonst ohne Ton)</span>
+        <div class="bf-music">
+          <label class="btn btn-secondary" for="bf-music-in">🎵 ${this.music ? 'Andere Musik' : 'Musik wählen'}</label>
+          <input id="bf-music-in" type="file" accept="audio/*" hidden>
+          ${this.music ? `<div class="music-box"><span>${esc(this.music.name)}</span><button class="icon-btn" type="button" id="bf-music-rm" aria-label="Musik entfernen">✕</button></div>` : ''}
+        </div>
         ${web ? `<label class="bay-check"><input type="checkbox" id="bf-web"${localStorage.getItem(BAY_WEB_KEY) === '1' ? ' checked' : ''}> ${esc(web)} im Schlussbild</label>` : ''}
         <div class="anc-btns">
           <button class="btn btn-primary" type="button" id="bf-make">🎬 Erstellen</button>
@@ -395,7 +403,7 @@ export class AnchorPanel {
         </div>
         <div id="bf-progress" hidden><div class="progress"><div class="progress-bar" id="bf-bar"></div></div><p class="hint" id="bf-status"></p><button class="btn btn-secondary" type="button" id="bf-cancel">Abbrechen</button></div>
         <div id="bf-result" hidden>
-          <video id="bf-video" controls playsinline muted></video>
+          <video id="bf-video" controls playsinline></video>
           <p class="hint" id="bf-info"></p>
           <div class="anc-btns" id="bf-actions">
             <button class="btn btn-primary" type="button" id="bf-save">💾 Speichern</button>
@@ -414,6 +422,18 @@ export class AnchorPanel {
     $<HTMLSelectElement>('bf-style').onchange = (e) => localStorage.setItem(BAY_STYLE_KEY, (e.target as HTMLSelectElement).value);
     const web = document.getElementById('bf-web') as HTMLInputElement | null;
     if (web) web.onchange = () => localStorage.setItem(BAY_WEB_KEY, web.checked ? '1' : '0');
+    $<HTMLInputElement>('bf-music-in').onchange = (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f) {
+        this.music = f;
+        this.renderShots(a);
+      }
+    };
+    const rm = document.getElementById('bf-music-rm');
+    if (rm) rm.onclick = () => {
+      this.music = null;
+      this.renderShots(a);
+    };
     $('bf-make').onclick = () => void this.makeFilm(a, list, false);
     $('bf-preview').onclick = () => void this.makeFilm(a, list, true);
     $('bf-cancel').onclick = () => this.film?.abort?.abort();
@@ -442,7 +462,7 @@ export class AnchorPanel {
     if (!f?.res) return;
     const v = $<HTMLVideoElement>('bf-video');
     v.src = f.url;
-    $('bf-info').textContent = `${f.res.file.name} · ${(f.res.file.size / 1e6).toFixed(1)} MB · ${Math.round(f.res.durationSec)} s${f.preview ? ' · Vorschau in halber Größe' : ''}`;
+    $('bf-info').textContent = `${f.res.file.name} · ${(f.res.file.size / 1e6).toFixed(1)} MB · ${Math.round(f.res.durationSec)} s${f.preview ? ' · Vorschau in halber Größe, ohne Musik' : this.music ? ' · mit Musik' : ' · ohne Ton'}`;
     $('bf-actions').hidden = f.preview;
     $('bf-share').hidden = !canShareFile(f.res.file);
     $<HTMLTextAreaElement>('bf-text').value = f.res.shareText;
@@ -467,7 +487,7 @@ export class AnchorPanel {
     try {
       const web = (document.getElementById('bf-web') as HTMLInputElement | null)?.checked ? loadSkipper().website.trim() : '';
       const res = await makeBayFilm(
-        { place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, website: web, style: ($<HTMLSelectElement>('bf-style').value as StyleId) || 'ruhig' },
+        { place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, website: web, style: ($<HTMLSelectElement>('bf-style').value as StyleId) || 'ruhig', music: this.music },
         (text, p, total) => {
           if (p && total) {
             const bar = document.getElementById('bf-bar');

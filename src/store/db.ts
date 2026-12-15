@@ -107,7 +107,16 @@ export async function listAllDays(): Promise<DayFilm[]> {
 /** Filme eines Törns auslagern: nur die Videos löschen, Tage mit Route, Logbuch usw. bleiben. Gibt die frei gewordenen Bytes zurück. */
 export async function archiveToernVideos(toernId: string): Promise<number> {
   let freed = 0;
-  for (const d of await listDays(toernId)) {
+  const days = await listDays(toernId);
+  // Buchten-Aufnahmen aus den Tagen dieses Törns (stecken in der Sicherung)
+  const ids = new Set(days.map((d) => d.id));
+  for (const b of await listBayShots()) {
+    if (b.dayId && ids.has(b.dayId)) {
+      freed += b.blob.size;
+      await deleteBayShot(b.id);
+    }
+  }
+  for (const d of days) {
     if (d.archived) continue;
     freed += d.video.size;
     await tx('days', 'readwrite', (s) => s.put({ ...d, video: new Blob([], { type: 'video/mp4' }), archived: true }));
@@ -134,6 +143,15 @@ export async function putBayShot(b: BayShot): Promise<void> {
 
 export async function deleteBayShot(id: string): Promise<void> {
   await tx('bayShots', 'readwrite', (s) => s.delete(id));
+}
+
+/**
+ * Buchten-Aufnahmen, die zu einem Törn gehören: beim Speichern seiner Tage abgelegt oder
+ * (z. B. aus der Galerie) bei einem Platz, den der Törn besucht hat.
+ */
+export async function bayShotsOfToern(days: DayFilm[], placeIds: Set<string>): Promise<BayShot[]> {
+  const ids = new Set(days.map((d) => d.id));
+  return (await listBayShots()).filter((b) => (b.dayId && ids.has(b.dayId)) || (b.anchorageId && placeIds.has(b.anchorageId)));
 }
 
 /** Beim erneuten Speichern eines Tages: seine bisherigen Buchten-Aufnahmen entfernen */

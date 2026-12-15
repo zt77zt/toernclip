@@ -6,8 +6,9 @@
  * Die Videos werden nie ganz in den Arbeitsspeicher geladen: die ZIP-Datei ist ein Blob aus Teilen,
  * die auf die gespeicherten Blobs verweisen, und beim Laden werden Ausschnitte (slice) der Datei gespeichert.
  */
-import { listAnchorages, listDays, putAnchorage, putToern, saveDay, updateDay, getToern, type DayFilm, type Toern } from './db';
-import type { Anchorage } from '../anchor/anchorage';
+import { bayShotsOfToern, listAnchorages, listBayShots, listDays, putAnchorage, putBayShot, putToern, saveDay, updateDay, getToern, type DayFilm, type Toern } from './db';
+import { dayEnd, dayStart, nearest, type Anchorage } from '../anchor/anchorage';
+import type { BayShot } from '../anchor/bayShots';
 
 const MANIFEST = 'toernclip.json';
 const FORMAT = 'toernclip-backup';
@@ -25,6 +26,26 @@ interface Manifest {
   days: ManifestDay[];
   /** Meine Ankerplätze (alle, törnübergreifend; beim Laden gewinnt der neuere Stand) */
   anchorages?: Anchorage[];
+  /** Aufnahmen für den Buchtenfilm (Dateien unter buchten/) */
+  bayShots?: ManifestShot[];
+}
+interface ManifestShot extends Omit<BayShot, 'blob'> {
+  file: string;
+  /** Datum des Tages (die Kennung des Tages ändert sich beim Laden) */
+  dayDate?: string;
+}
+
+/** Plätze, die ein Törn besucht hat (Anfang und Ende jeder Route) */
+function visitedPlaces(days: DayFilm[], places: Anchorage[]): Set<string> {
+  const live = places.filter((p) => !p.removed);
+  const out = new Set<string>();
+  for (const d of days) {
+    for (const pt of [dayStart(d), dayEnd(d)]) {
+      const a = pt ? nearest(live, pt.lat, pt.lon) : null;
+      if (a) out.add(a.id);
+    }
+  }
+  return out;
 }
 
 // ---- CRC-32 ----
@@ -87,9 +108,16 @@ export async function exportToern(toern: Toern, onProgress: (f: number) => void)
     days: days.map(({ video: _v, id: _i, toernId: _t, ...rest }, i) => ({ ...rest, file: rest.archived ? '' : `videos/${rest.date || 'tag'}-${i + 1}.mp4` })),
     anchorages: await listAnchorages().catch(() => []),
   };
+  const shots = await bayShotsOfToern(days, visitedPlaces(days, manifest.anchorages ?? [])).catch(() => [] as BayShot[]);
+  manifest.bayShots = shots.map(({ blob: _b, ...rest }) => ({
+    ...rest,
+    file: `buchten/${rest.id}.${rest.kind === 'photo' ? 'jpg' : 'mp4'}`,
+    dayDate: days.find((d) => d.id === rest.dayId)?.date,
+  }));
   const entries: { name: string; data: Blob; mtime: number }[] = [
     { name: MANIFEST, data: new Blob([JSON.stringify(manifest, null, 1)], { type: 'application/json' }), mtime: Date.now() },
     ...days.flatMap((d, i) => (manifest.days[i].file ? [{ name: manifest.days[i].file, data: d.video, mtime: d.createdAt }] : [])),
+    ...shots.map((b, i) => ({ name: manifest.bayShots![i].file, data: b.blob, mtime: b.createdAt })),
   ];
   const total = entries.reduce((n, e) => n + e.data.size, 0);
   if (total > ZIP32_MAX - 1e7) throw new Error('Der Törn ist größer als 4 GB und kann nicht in einer Datei gesichert werden.');
@@ -230,6 +258,18 @@ export async function importToern(file: File, onProgress: (f: number) => void): 
     for (const a of manifest.anchorages) {
       const h = have.get(a.id);
       if (!h || (a.updatedAt ?? 0) > (h.updatedAt ?? 0)) await putAnchorage(a);
+    }
+  }
+  if (Array.isArray(manifest.bayShots) && manifest.bayShots.length) {
+    const have = new Set((await listBayShots()).map((b) => b.id));
+    const dayIds = new Map((await listDays(toern.id)).map((d) => [d.date, d.id]));
+    for (const ms of manifest.bayShots) {
+      if (have.has(ms.id)) continue;
+      const e = zip.get(ms.file);
+      if (!e) continue;
+      const { file: _f, dayDate, ...rest } = ms;
+      const blob = file.slice(e.start, e.start + e.size, ms.kind === 'photo' ? 'image/jpeg' : 'video/mp4');
+      await putBayShot({ ...rest, dayId: (dayDate && dayIds.get(dayDate)) || rest.dayId, blob });
     }
   }
   return { toern, days: n, merged: Boolean(existing) };
