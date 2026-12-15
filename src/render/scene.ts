@@ -14,11 +14,15 @@ import { drawPhoto } from './drawPhoto';
 import { drawRouteCard, ROUTE_SEC, type RouteCardOptions } from './routeCard';
 import type { RouteData } from '../route/gpx';
 import { FilmText } from '../i18n';
+import { activeSlot, BAY_END_SEC, BAY_MAP_SEC, drawBayEnd, drawBayInfo, type BayCard, type BayEndInfo, type BayMap } from './bayFilm';
 import { activeAt, buildTimeline, textAlpha, totalSeconds, type Active, type Segment, type TimelineItem } from './timeline';
 
 export type SceneItem =
-  | { kind: 'photo'; photo: PreparedPhoto; caption?: string }
-  | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit }
+  | { kind: 'photo'; photo: PreparedPhoto; caption?: string; info?: BayCard[][] }
+  | { kind: 'clip'; clip: ClipReader; caption?: string; fit?: ClipFit; info?: BayCard[][] }
+  | { kind: 'bayTitle'; look: TitleLook; top: string[]; name: string; sub: string }
+  | { kind: 'bayMap'; map: BayMap }
+  | { kind: 'bayEnd'; info: BayEndInfo }
   | { kind: 'title'; info: DayInfo; look?: TitleLook }
   | { kind: 'titleText'; top: string[]; main: string; look?: TitleLook }
   | { kind: 'route'; route: RouteData; info: DayInfo; opts?: RouteCardOptions; seconds?: number }
@@ -41,7 +45,12 @@ export function timelineItem(it: SceneItem): TimelineItem {
       return { kind: 'clip', duration: it.clip.duration };
     case 'title':
     case 'titleText':
+    case 'bayTitle':
       return { kind: 'still', duration: TITLE_SEC };
+    case 'bayMap':
+      return { kind: 'still', duration: BAY_MAP_SEC };
+    case 'bayEnd':
+      return { kind: 'still', duration: BAY_END_SEC };
     case 'route':
       return { kind: 'still', duration: it.seconds ?? ROUTE_SEC };
     case 'thanks':
@@ -169,8 +178,23 @@ export class Scene {
       case 'end':
         drawEndCard(ctx, it.info, a.local, it.contact, this.ft);
         break;
+      case 'bayTitle':
+        it.look.draw(ctx, a.local);
+        drawCinemaText(ctx, it.top, it.name, it.sub, a.local);
+        break;
+      case 'bayMap':
+        it.map.draw(ctx, a.local);
+        break;
+      case 'bayEnd':
+        drawBayEnd(ctx, it.info, a.local, this.ft);
+        break;
     }
-    if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
+    if ((it.kind === 'photo' || it.kind === 'clip') && it.info?.length) {
+      // Einblendungen nacheinander, zwischen Ein- und Ausblendung des Elements
+      const s = a.segment;
+      const slot = activeSlot(it.info.length, a.local, s.fadeIn, s.end - s.start - s.fadeOut);
+      drawBayInfo(ctx, it.info[slot.k], slot.alpha);
+    } else if ((it.kind === 'photo' || it.kind === 'clip') && it.caption) {
       drawCaption(ctx, this.ft.own(it.caption), textAlpha(a));
     }
     ctx.globalAlpha = 1;

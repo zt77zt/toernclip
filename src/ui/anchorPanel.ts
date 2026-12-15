@@ -14,6 +14,14 @@ import { toDataUrl } from '../media/thumb';
 import { canShareFile, downloadFile, shareFile } from '../share';
 import { deleteBayShot, listAllDays, listAnchorages, listBayShots, listToerns, putAnchorage, putBayShot, type DayFilm, type Toern } from '../store/db';
 import { makeBayShot, placeOfShot, shotsOf, shotsSizeMB, type BayShot } from '../anchor/bayShots';
+import { bayFilmSeconds, makeBayFilm, type BayFilmResult } from '../anchor/bayFilmMake';
+import { ExportCancelled } from '../render/exportMp4';
+import { keepAwake } from '../share';
+import { loadSkipper } from '../skipper';
+import { STYLES, type StyleId } from '../transitions';
+
+const BAY_WEB_KEY = 'toernclip.bayFilm.website';
+const BAY_STYLE_KEY = 'toernclip.bayFilm.style';
 import { openPanelIn, pushSub } from './nav';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -37,6 +45,8 @@ export class AnchorPanel {
   private toerns: Toern[] = [];
   private visits = new Map<string, Visit[]>();
   private shots: BayShot[] = [];
+  /** Buchtenfilm in Arbeit bzw. fertig (gehört zu placeId) */
+  private film: { placeId: string; abort: AbortController | null; res: BayFilmResult | null; url: string; preview: boolean } | null = null;
   private markers: MapMarker[] = [];
   private pdf: File | null = null;
   private editing: { a: Anchorage; id: string } | null = null;
@@ -354,17 +364,136 @@ export class AnchorPanel {
             .join('')}</ul>`
         : `<p class="hint" style="margin-top:0">Noch keine. Beim Tagesfilm unter einer Aufnahme „⚓ Auch in den Buchtenfilm“ anhaken (Fotos mit Crew einfach nicht) oder hier aus der Galerie hinzufügen.</p>`}
       <label class="btn btn-secondary bay-add">＋ Aus der Galerie hinzufügen<input type="file" accept="image/*,video/*" multiple hidden id="anc-shot-file"></label>
-      <p class="hint" id="anc-shot-status">${esc(status)}</p>`;
+      <p class="hint" id="anc-shot-status">${esc(status)}</p>
+      ${list.length ? this.filmControls(list) : ''}`;
     box.querySelector('.bay-list')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
       const id = btn?.closest<HTMLElement>('[data-shot]')?.dataset.shot;
       if (!btn || !id) return;
       void this.shotAction(a, id, btn.dataset.act as 'up' | 'down' | 'del');
     });
+    if (list.length) this.wireFilm(a, list);
     $<HTMLInputElement>('anc-shot-file').addEventListener('change', (e) => {
       const files = [...((e.target as HTMLInputElement).files ?? [])];
       if (files.length) void this.addShots(a, files);
     });
+  }
+
+  private filmControls(list: BayShot[]): string {
+    const web = loadSkipper().website.trim();
+    const style = (localStorage.getItem(BAY_STYLE_KEY) as StyleId | null) ?? 'ruhig';
+    const sec = Math.round(bayFilmSeconds(list));
+    return `
+      <div class="bay-film">
+        <h3>🎬 Buchtenfilm</h3>
+        <p class="hint" style="margin-top:0">Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${sec} s, Hochformat, ohne Ton. Clips laufen hier höchstens 8 s.</p>
+        <label class="field">Übergänge<select id="bf-style">${STYLES.map((st) => `<option value="${st.id}"${st.id === style ? ' selected' : ''}>${esc(st.name)}</option>`).join('')}</select></label>
+        ${web ? `<label class="bay-check"><input type="checkbox" id="bf-web"${localStorage.getItem(BAY_WEB_KEY) === '1' ? ' checked' : ''}> ${esc(web)} im Schlussbild</label>` : ''}
+        <div class="anc-btns">
+          <button class="btn btn-primary" type="button" id="bf-make">🎬 Erstellen</button>
+          <button class="btn btn-secondary" type="button" id="bf-preview">⚡ Vorschau</button>
+        </div>
+        <div id="bf-progress" hidden><div class="progress"><div class="progress-bar" id="bf-bar"></div></div><p class="hint" id="bf-status"></p><button class="btn btn-secondary" type="button" id="bf-cancel">Abbrechen</button></div>
+        <div id="bf-result" hidden>
+          <video id="bf-video" controls playsinline muted></video>
+          <p class="hint" id="bf-info"></p>
+          <div class="anc-btns" id="bf-actions">
+            <button class="btn btn-primary" type="button" id="bf-save">💾 Speichern</button>
+            <button class="btn btn-secondary" type="button" id="bf-share">📤 Teilen</button>
+          </div>
+          <div id="bf-text-box">
+            <span class="lbl">Text für Instagram oder YouTube</span>
+            <textarea id="bf-text" rows="8"></textarea>
+            <button class="btn btn-secondary" type="button" id="bf-copy">📋 Text kopieren</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  private wireFilm(a: Anchorage, list: BayShot[]): void {
+    $<HTMLSelectElement>('bf-style').onchange = (e) => localStorage.setItem(BAY_STYLE_KEY, (e.target as HTMLSelectElement).value);
+    const web = document.getElementById('bf-web') as HTMLInputElement | null;
+    if (web) web.onchange = () => localStorage.setItem(BAY_WEB_KEY, web.checked ? '1' : '0');
+    $('bf-make').onclick = () => void this.makeFilm(a, list, false);
+    $('bf-preview').onclick = () => void this.makeFilm(a, list, true);
+    $('bf-cancel').onclick = () => this.film?.abort?.abort();
+    $('bf-save').onclick = () => this.film?.res && downloadFile(this.film.res.file);
+    $('bf-share').onclick = () => {
+      const r = this.film?.res;
+      if (!r) return;
+      void navigator.clipboard?.writeText($<HTMLTextAreaElement>('bf-text').value).catch(() => {});
+      void shareFile(r.file, $<HTMLTextAreaElement>('bf-text').value).catch(() => {});
+    };
+    $('bf-copy').onclick = async () => {
+      const ta = $<HTMLTextAreaElement>('bf-text');
+      try {
+        await navigator.clipboard.writeText(ta.value);
+        $('bf-copy').textContent = '✓ Kopiert';
+      } catch {
+        ta.select();
+      }
+    };
+    // fertigen Film dieses Platzes wieder anzeigen
+    if (this.film?.placeId === a.id && this.film.res) this.showFilm();
+  }
+
+  private showFilm(): void {
+    const f = this.film;
+    if (!f?.res) return;
+    const v = $<HTMLVideoElement>('bf-video');
+    v.src = f.url;
+    $('bf-info').textContent = `${f.res.file.name} · ${(f.res.file.size / 1e6).toFixed(1)} MB · ${Math.round(f.res.durationSec)} s${f.preview ? ' · Vorschau in halber Größe' : ''}`;
+    $('bf-actions').hidden = f.preview;
+    $('bf-share').hidden = !canShareFile(f.res.file);
+    $<HTMLTextAreaElement>('bf-text').value = f.res.shareText;
+    $('bf-text-box').hidden = f.preview;
+    $('bf-result').hidden = false;
+  }
+
+  private async makeFilm(a: Anchorage, list: BayShot[], preview: boolean): Promise<void> {
+    if (this.film?.abort) return;
+    if (this.film?.url) URL.revokeObjectURL(this.film.url);
+    const abort = new AbortController();
+    this.film = { placeId: a.id, abort, res: null, url: '', preview };
+    const btns = [$<HTMLButtonElement>('bf-make'), $<HTMLButtonElement>('bf-preview')];
+    btns.forEach((b) => (b.disabled = true));
+    $('bf-result').hidden = true;
+    $('bf-progress').hidden = false;
+    const status = (t: string) => {
+      const el = document.getElementById('bf-status');
+      if (el) el.textContent = t;
+    };
+    const release = await keepAwake();
+    try {
+      const web = (document.getElementById('bf-web') as HTMLInputElement | null)?.checked ? loadSkipper().website.trim() : '';
+      const res = await makeBayFilm(
+        { place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, website: web, style: ($<HTMLSelectElement>('bf-style').value as StyleId) || 'ruhig' },
+        (text, p, total) => {
+          if (p && total) {
+            const bar = document.getElementById('bf-bar');
+            if (bar) bar.style.width = `${Math.round(p.fraction * 100)}%`;
+            status(`${preview ? 'Vorschau' : 'Buchtenfilm'} wird erstellt … ${Math.round(p.fraction * 100)} %`);
+          } else status(text);
+        },
+        { preview, signal: abort.signal },
+      );
+      this.film = { placeId: a.id, abort: null, res, url: URL.createObjectURL(res.file), preview };
+      if (document.getElementById('bf-result')) {
+        this.showFilm();
+        $('bf-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } catch (err) {
+      this.film = null;
+      status(err instanceof ExportCancelled ? 'Abgebrochen.' : `Fehler: ${err instanceof Error ? err.message : String(err)}`);
+      if (!(err instanceof ExportCancelled)) console.error(err);
+      release();
+      btns.forEach((b) => (b.disabled = false));
+      return;
+    }
+    release();
+    btns.forEach((b) => (b.disabled = false));
+    const prog = document.getElementById('bf-progress');
+    if (prog) prog.hidden = true;
   }
 
   private async shotAction(a: Anchorage, id: string, act: 'up' | 'down' | 'del'): Promise<void> {
