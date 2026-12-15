@@ -419,3 +419,9 @@ body.so-open { overflow: hidden; }
 .bay-film #bf-progress .progress { margin-top: 14px; }
 .bay-film .lbl { display: block; color: var(--muted); font-size: 0.85rem; margin: 14px 0 6px; }
 .bay-film #bf-copy { margin-top: 8px; }
+.bay-ai { display: grid; gap: 8px; margin: 6px 0 4px; padding: 12px; border-radius: 14px; background: #0f2a45; }
+.bay-ai .lbl { margin-top: 0; }
+.bay-ai .field { margin-top: 0; }
+.bay-ai-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bay-ai-row select { margin-top: 0; }
+.bay-ai-warn { color: #ffcf7a; margin: 0; }

@@ -50,8 +50,50 @@ export interface Anchorage {
   photo: string;
   /** von Hand gelöscht: wird nicht wieder automatisch angelegt */
   removed?: boolean;
+  /** Textvorschläge des KI-Helfers für den Buchtenfilm (optional) */
+  ai?: BayAi;
   createdAt: number;
   updatedAt: number;
+}
+
+/** Vom KI-Helfer vorgeschlagene und vom Skipper bearbeitbare Texte für den Buchtenfilm */
+export interface BayAi {
+  /** Einleitungssatz unter dem Namen im Titelbild („Haupt / Zweit“) */
+  intro: string;
+  useIntro: boolean;
+  /** kurze Einblendungen „Gut zu wissen“ statt der eigenen Notizen, je „Haupt / Zweit“ */
+  notes: string[];
+  resto: string;
+  useCards: boolean;
+  /** Text für Instagram oder YouTube */
+  share: string;
+  useShare: boolean;
+  /** Filmsprache(n), für die die Texte geschrieben sind, z. B. „de/pl“ */
+  langs: string;
+  /** Notizen und Restaurant, aus denen die Einblendungen entstanden sind */
+  src: string;
+  tone: string;
+  costUsd: number;
+  at: number;
+}
+
+export function aiLangsKey(l: { primary: string; second: string | null }): string {
+  return l.second ? `${l.primary}/${l.second}` : l.primary;
+}
+
+export function aiSrcKey(a: Pick<Anchorage, 'notes' | 'resto'>): string {
+  return `${a.notes.trim()}\n§\n${a.resto.trim()}`;
+}
+
+/** Was der Film von den KI-Texten nutzt: nur passende Sprache, Einblendungen nur bei unveränderten Notizen */
+export function aiForFilm(a: Anchorage, l: { primary: string; second: string | null }): { intro: string; cards: { notes: string[]; resto: string } | null; share: string } {
+  const x = a.ai;
+  if (!x || x.langs !== aiLangsKey(l)) return { intro: '', cards: null, share: '' };
+  return {
+    intro: x.useIntro ? x.intro.trim() : '',
+    cards: x.useCards && x.src === aiSrcKey(a) ? { notes: x.notes.map((n) => n.trim()).filter(Boolean), resto: x.resto.trim() } : null,
+    share: x.useShare ? x.share.trim() : '',
+  };
 }
 
 export interface Visit {

@@ -17,7 +17,8 @@ import { DEFAULT_TITLE_STYLE, TitleLook } from '../render/titleLook';
 import type { DayFilm, Toern } from '../store/db';
 import { transitionSeconds, type StyleId } from '../transitions';
 import { emptyPlan, ensureCuts } from '../transitions/plan';
-import { posText, type Anchorage, type Visit } from './anchorage';
+import { aiForFilm, posText, type Anchorage, type Visit } from './anchorage';
+import type { Weather } from '../weather';
 import type { BayShot } from './bayShots';
 
 export interface BayFilmInput {
@@ -53,12 +54,26 @@ export function bayFilmSeconds(shots: BayShot[]): number {
   return TITLE_SEC + BAY_MAP_SEC + BAY_END_SEC + shots.reduce((s, b) => s + (b.kind === 'photo' ? VIDEO.photoSec : Math.min(max, b.duration ?? max)), 0);
 }
 
-function context(inp: BayFilmInput): { ft: FilmText; lastDay: DayFilm | null } {
-  const byId = new Map(inp.days.map((d) => [d.id, d]));
-  const stays = inp.visits.filter((v) => !v.start);
-  const lastDay = (stays[0] && byId.get(stays[0].dayId)) || (inp.visits[0] && byId.get(inp.visits[0].dayId)) || null;
-  const toern = lastDay ? inp.toerns.find((t) => t.id === lastDay.toernId) : undefined;
-  return { ft: new FilmText(toern?.langs ?? loadDefaultLangs()), lastDay };
+export interface BayContext {
+  ft: FilmText;
+  lastDay: DayFilm | null;
+  wind: Weather | null;
+  /** Besuchsdaten für „Besucht am“ (Übernachtungen, sonst Starts) */
+  dates: string[];
+  pos: string;
+}
+
+/** Sprache (vom Törn des letzten Besuchs), Wind beim Besuch und Besuchsdaten eines Platzes */
+export function bayContext(a: Anchorage, visits: Visit[], days: DayFilm[], toerns: Toern[]): BayContext {
+  const byId = new Map(days.map((d) => [d.id, d]));
+  const stays = visits.filter((v) => !v.start);
+  const lastDay = (stays[0] && byId.get(stays[0].dayId)) || (visits[0] && byId.get(visits[0].dayId)) || null;
+  const toern = lastDay ? toerns.find((t) => t.id === lastDay.toernId) : undefined;
+  const ft = new FilmText(toern?.langs ?? loadDefaultLangs());
+  const wind = visits.map((v) => (v.start ? undefined : byId.get(v.dayId)?.weather)).find((w) => w && (w.bft != null || w.dir)) ?? null;
+  const dates = stays.map((v) => v.date).concat(visits.every((v) => v.start) ? visits.map((v) => v.date) : []);
+  const pos = ft.langs.primary === 'de' ? posText(a.lat, a.lon) : posText(a.lat, a.lon).replace(/ O$/, ' E');
+  return { ft, lastDay, wind, dates, pos };
 }
 
 export async function makeBayFilm(
@@ -68,11 +83,10 @@ export async function makeBayFilm(
 ): Promise<BayFilmResult> {
   if (!(await pickCodec())) throw new Error('Dieses Gerät/dieser Browser kann kein Video kodieren. Bitte aktuelles Chrome verwenden.');
   const a = inp.place;
-  const { ft, lastDay } = context(inp);
-  const pos = ft.langs.primary === 'de' ? posText(a.lat, a.lon) : posText(a.lat, a.lon).replace(/ O$/, ' E');
-  const wind = inp.visits.map((v) => inp.days.find((d) => d.id === v.dayId && !v.start)?.weather).find((w) => w && (w.bft != null || w.dir)) ?? null;
-  const cards = bayCards(a, wind, ft);
-  const visited = visitDates(inp.visits.filter((v) => !v.start).map((v) => v.date).concat(inp.visits.every((v) => v.start) ? inp.visits.map((v) => v.date) : []), ft);
+  const { ft, lastDay, wind, dates, pos } = bayContext(a, inp.visits, inp.days, inp.toerns);
+  const ai = aiForFilm(a, ft.langs);
+  const cards = bayCards(a, wind, ft, ai.cards);
+  const visited = visitDates(dates, ft);
   const clipMax = bayClipMax(inp.shots);
   const groups = spreadCards(cards, inp.shots.map((b) => slotsFor(b.kind, b.kind === 'clip' ? Math.min(clipMax, b.duration ?? clipMax) : VIDEO.photoSec)));
 
@@ -87,7 +101,9 @@ export async function makeBayFilm(
     const look = new TitleLook(still, DEFAULT_TITLE_STYLE, a.name.length * 7 + 3);
     if (still && 'close' in still) (still as ImageBitmap).close();
     const kind = kindText(a.kind, ft).join(' · ');
-    items.push({ kind: 'bayTitle', look, top: [a.stars ? `${kind}  ${'★'.repeat(a.stars)}` : kind], name: a.name, sub: pos });
+    // Einleitungssatz des KI-Helfers statt der Position (die steht auf der Karte), nur Hauptsprache
+    const intro = ai.intro ? (ft.own(ai.intro)[0] ?? '') : '';
+    items.push({ kind: 'bayTitle', look, top: [a.stars ? `${kind}  ${'★'.repeat(a.stars)}` : kind], name: a.name, sub: intro || pos });
 
     // Lage
     onStep('Karte wird vorbereitet …');
@@ -123,7 +139,7 @@ export async function makeBayFilm(
     const res = await exportMp4(scene, (p) => onStep('', p, scene.duration), { signal: opts.signal, preview: opts.preview, audio });
     const safe = a.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Bucht';
     const file = new File([res.blob], `Buchtenfilm-${safe}${opts.preview ? '-vorschau' : ''}.mp4`, { type: 'video/mp4' });
-    return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: bayShareText(a, cards, visited, pos, ft) };
+    return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: ai.share || bayShareText(a, cards, visited, pos, ft) };
   } finally {
     for (const it of items) {
       if (it.kind === 'photo') it.photo.image.close();

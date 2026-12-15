@@ -5,7 +5,7 @@
 import {
   DIRS, DIR_DE, GROUNDS, HOLDS, KINDS, SWELLS,
   depthText, fmtDate, kindLabel, kindOfBerth, nearest, newAnchorage, placesFromDays, posText, shieldText, stars, visitsOf,
-  type Anchorage, type Dir, type Visit,
+  aiLangsKey, aiSrcKey, type Anchorage, type Dir, type Visit,
 } from '../anchor/anchorage';
 import { drawPlacesMap, GREEN_DARK, GREY_PIN, NAVY_PIN, roseSvg, type MapMarker } from '../anchor/anchorDraw';
 import { makeHandbook } from '../anchor/handbook';
@@ -14,7 +14,11 @@ import { toDataUrl } from '../media/thumb';
 import { canShareFile, downloadFile, shareFile } from '../share';
 import { deleteBayShot, listAllDays, listAnchorages, listBayShots, listToerns, putAnchorage, putBayShot, type DayFilm, type Toern } from '../store/db';
 import { makeBayShot, placeOfShot, shotsOf, shotsSizeMB, type BayShot } from '../anchor/bayShots';
-import { bayFilmSeconds, makeBayFilm, makeRoundFilm, roundFilmSeconds, type BayFilmResult } from '../anchor/bayFilmMake';
+import { bayContext, bayFilmSeconds, makeBayFilm, makeRoundFilm, roundFilmSeconds, type BayFilmResult } from '../anchor/bayFilmMake';
+import { bayFactLines, shareFooter } from '../render/bayFilm';
+import { aiAvailable, AiError, formatCost, loadAiSettings, TONES, type Tone } from '../ai/haiku';
+import { LANG_FULL } from '../ai/dayTexts';
+import { suggestBayTexts } from '../ai/bayTexts';
 import type { ExportProgress } from '../render/exportMp4';
 import { ExportCancelled } from '../render/exportMp4';
 import { keepAwake } from '../share';
@@ -375,7 +379,7 @@ export class AnchorPanel {
         : `<p class="hint" style="margin-top:0">Noch keine. Beim Tagesfilm unter einer Aufnahme „⚓ Auch in den Buchtenfilm“ anhaken (Fotos mit Crew einfach nicht) oder hier aus der Galerie hinzufügen.</p>`}
       <label class="btn btn-secondary bay-add">＋ Aus der Galerie hinzufügen<input type="file" accept="image/*,video/*" multiple hidden id="anc-shot-file"></label>
       <p class="hint" id="anc-shot-status">${esc(status)}</p>
-      ${list.length ? this.filmControls('🎬 Buchtenfilm', `Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${Math.round(bayFilmSeconds(list))} s, Hochformat. Clips laufen hier höchstens 8 s.`) : ''}`;
+      ${list.length ? this.filmControls('🎬 Buchtenfilm', `Titel, Lage auf der Karte, deine Aufnahmen mit den Angaben aus dem Steckbrief, Schlussbild. Etwa ${Math.round(bayFilmSeconds(list))} s, Hochformat. Clips laufen hier höchstens 8 s.`, aiAvailable() ? '<div class="bay-ai" id="bf-ai"></div>' : '') : ''}`;
     box.querySelector('.bay-list')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
       const id = btn?.closest<HTMLElement>('[data-shot]')?.dataset.shot;
@@ -387,6 +391,7 @@ export class AnchorPanel {
       this.wireFilm(a.id, () => this.renderShots(a), (o, step, x) =>
         makeBayFilm({ place: a, shots: list, visits: this.visits.get(a.id) ?? [], days: this.days, toerns: this.toerns, ...o }, step, x),
       );
+      this.renderAi(a);
     }
     $<HTMLInputElement>('anc-shot-file').addEventListener('change', (e) => {
       const files = [...((e.target as HTMLInputElement).files ?? [])];
@@ -394,14 +399,105 @@ export class AnchorPanel {
     });
   }
 
+  // ---------- KI-Texte für den Buchtenfilm (optional) ----------
+
+  private renderAi(a: Anchorage, status = ''): void {
+    const box = document.getElementById('bf-ai');
+    if (!box) return;
+    const ctx = bayContext(a, this.visits.get(a.id) ?? [], this.days, this.toerns);
+    const langs = ctx.ft.langs;
+    const langText = langs.second ? `${LANG_FULL[langs.primary]} und ${LANG_FULL[langs.second]}` : LANG_FULL[langs.primary];
+    const x = a.ai;
+    const tone = (x?.tone as Tone | undefined) ?? loadAiSettings().tone;
+    const toneSel = `<select id="bf-ai-tone" aria-label="Ton">${TONES.map((t) => `<option value="${t.id}"${t.id === tone ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
+    if (!x) {
+      box.innerHTML = `
+        <span class="lbl">✨ Texte vom KI-Helfer (optional)</span>
+        <p class="hint" style="margin-top:0">Haiku schreibt einen Einleitungssatz, kurze Einblendungen aus deinen Notizen und den Text für Instagram oder YouTube, auf ${esc(langText)}. Du kannst danach alles ändern. Gesendet wird nur der Steckbrief, keine Bilder. Kostet etwa 0,05 Cent.</p>
+        <div class="bay-ai-row">${toneSel}<button class="btn btn-secondary" type="button" id="bf-ai-go">✨ Texte vorschlagen</button></div>
+        <p class="hint" id="bf-ai-status">${esc(status)}</p>`;
+    } else {
+      const langOk = x.langs === aiLangsKey(langs);
+      const srcOk = x.src === aiSrcKey(a);
+      const warn = !langOk
+        ? `Die Texte sind für eine andere Filmsprache geschrieben und werden nicht verwendet. Bitte neu vorschlagen.`
+        : !srcOk && x.useCards
+          ? `Deine Notizen oder das Restaurant haben sich geändert. Der Film zeigt darum wieder deine eigenen Notizen, bis du neu vorschlägst.`
+          : '';
+      box.innerHTML = `
+        <span class="lbl">✨ Texte vom KI-Helfer</span>
+        ${warn ? `<p class="hint bay-ai-warn">⚠️ ${esc(warn)}</p>` : ''}
+        <label class="bay-check"><input type="checkbox" id="bf-ai-intro-on"${x.useIntro ? ' checked' : ''}> Einleitungssatz im Titelbild</label>
+        <textarea id="bf-ai-intro" rows="${langs.second ? 3 : 2}" maxlength="180">${esc(x.intro)}</textarea>
+        <label class="bay-check"><input type="checkbox" id="bf-ai-cards-on"${x.useCards ? ' checked' : ''}> Kurze Einblendungen statt meiner Notizen</label>
+        <textarea id="bf-ai-notes" rows="${langs.second ? 6 : 4}" placeholder="Eine Einblendung pro Zeile">${esc(x.notes.join('\n'))}</textarea>
+        <label class="field">Restaurant<textarea id="bf-ai-resto" rows="2" maxlength="100">${esc(x.resto)}</textarea></label>
+        <label class="bay-check"><input type="checkbox" id="bf-ai-share-on"${x.useShare ? ' checked' : ''}> Text für Instagram oder YouTube vom KI-Helfer</label>
+        <textarea id="bf-ai-share" rows="9">${esc(x.share)}</textarea>
+        ${langs.second ? `<p class="hint">Zweisprachig: „${esc(LANG_FULL[langs.primary])} / ${esc(LANG_FULL[langs.second])}“. Im Titelbild steht nur die erste Sprache.</p>` : ''}
+        <div class="bay-ai-row">${toneSel}<button class="btn btn-secondary" type="button" id="bf-ai-go">✨ Neu vorschlagen</button></div>
+        <button class="btn btn-secondary" type="button" id="bf-ai-reset">↺ Meine eigenen Texte</button>
+        <p class="hint" id="bf-ai-status">${esc(status || `Bisher ${formatCost(x.costUsd)} für diese Texte. Änderungen werden sofort gespeichert.`)}</p>`;
+      const save = async () => {
+        if (!a.ai) return;
+        a.ai.useIntro = $<HTMLInputElement>('bf-ai-intro-on').checked;
+        a.ai.intro = $<HTMLTextAreaElement>('bf-ai-intro').value;
+        a.ai.useCards = $<HTMLInputElement>('bf-ai-cards-on').checked;
+        a.ai.notes = $<HTMLTextAreaElement>('bf-ai-notes').value.split('\n').map((l) => l.trim()).filter(Boolean);
+        a.ai.resto = $<HTMLTextAreaElement>('bf-ai-resto').value.trim();
+        a.ai.useShare = $<HTMLInputElement>('bf-ai-share-on').checked;
+        a.ai.share = $<HTMLTextAreaElement>('bf-ai-share').value;
+        a.updatedAt = Date.now();
+        await putAnchorage(a);
+      };
+      for (const id of ['bf-ai-intro-on', 'bf-ai-cards-on', 'bf-ai-share-on']) $(id).onchange = () => void save();
+      for (const id of ['bf-ai-intro', 'bf-ai-notes', 'bf-ai-resto', 'bf-ai-share']) $(id).onchange = () => void save();
+      $('bf-ai-reset').onclick = async () => {
+        if (!window.confirm('Die Texte des KI-Helfers löschen? Der Film nimmt dann wieder deine eigenen Notizen und die feste Vorlage.')) return;
+        delete a.ai;
+        a.updatedAt = Date.now();
+        await putAnchorage(a);
+        this.renderAi(a, 'Gelöscht. Der Film nutzt wieder deine eigenen Texte.');
+      };
+    }
+    $('bf-ai-go').onclick = () => void this.suggestAi(a);
+  }
+
+  private async suggestAi(a: Anchorage): Promise<void> {
+    const btn = $<HTMLButtonElement>('bf-ai-go');
+    const status = $('bf-ai-status');
+    if (a.ai && !window.confirm('Neue Vorschläge ersetzen die jetzigen Texte des KI-Helfers, auch deine Änderungen daran. Weiter?')) return;
+    const tone = ($<HTMLSelectElement>('bf-ai-tone').value as Tone) || 'locker';
+    btn.disabled = true;
+    status.textContent = '✨ Der KI-Helfer schreibt …';
+    try {
+      const ctx = bayContext(a, this.visits.get(a.id) ?? [], this.days, this.toerns);
+      a.ai = await suggestBayTexts({
+        place: a,
+        facts: bayFactLines(a, ctx.wind, ctx.dates),
+        langs: ctx.ft.langs,
+        tone,
+        footer: shareFooter(ctx.pos, ctx.ft),
+        toernId: ctx.lastDay?.toernId ?? null,
+      });
+      a.updatedAt = Date.now();
+      await putAnchorage(a);
+      this.renderAi(a, `Fertig (${formatCost(a.ai.costUsd)}). Schau drüber und ändere, was nicht passt. Danach „🎬 Erstellen“.`);
+    } catch (err) {
+      btn.disabled = false;
+      status.textContent = `⚠️ ${err instanceof AiError ? err.message : `Das hat nicht geklappt: ${(err as Error).message}`}`;
+    }
+  }
+
   /** Bedienung für einen Film (Buchtenfilm eines Platzes oder Buchten-Runde eines Törns) */
-  private filmControls(title: string, desc: string): string {
+  private filmControls(title: string, desc: string, extra = ''): string {
     const web = loadSkipper().website.trim();
     const style = (localStorage.getItem(BAY_STYLE_KEY) as StyleId | null) ?? 'ruhig';
     return `
       <div class="bay-film">
         <h3>${title}</h3>
         <p class="hint" style="margin-top:0">${desc}</p>
+        ${extra}
         <label class="field">Übergänge<select id="bf-style">${STYLES.map((st) => `<option value="${st.id}"${st.id === style ? ' selected' : ''}>${esc(st.name)}</option>`).join('')}</select></label>
         <span class="lbl">Musik (optional, sonst ohne Ton)</span>
         <div class="bf-music">
