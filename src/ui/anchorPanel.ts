@@ -18,7 +18,7 @@ import { bayContext, bayFilmSeconds, makeBayFilm, makeRoundFilm, roundFilmSecond
 import { bayFactLines, noNavText, shareFooter } from '../render/bayFilm';
 import { FilmText, loadDefaultLangs } from '../i18n';
 import { aiAvailable, AiError, formatCost, imagePart, loadAiSettings, TONES, type Tone } from '../ai/haiku';
-import { LANG_FULL } from '../ai/dayTexts';
+import { LANG_FULL, placeFact } from '../ai/dayTexts';
 import { suggestBayTexts, suggestRoundTexts, type BayTextShot } from '../ai/bayTexts';
 import { fillAnchorage, type AnchorFill } from '../ai/anchorFill';
 import type { ExportProgress } from '../render/exportMp4';
@@ -487,8 +487,64 @@ export class AnchorPanel {
         this.renderAi(a, 'Gelöscht. Der Film nutzt wieder deine eigenen Texte.');
       };
     }
+    box.insertAdjacentHTML('beforeend', this.factHtml(a, aiLangsKey(langs), langs.second ? 4 : 3));
+    this.wireFact(a, ctx);
     $('bf-ai-go').onclick = () => void this.suggestAi(a);
     $<HTMLInputElement>('bf-ai-img').onchange = (e) => localStorage.setItem(BAY_AI_IMG_KEY, (e.target as HTMLInputElement).checked ? '1' : '0');
+  }
+
+  /** „💡 Wissenswertes“: ein Satz zur Bucht vom KI-Helfer, im Film nur nach Prüfung */
+  private factHtml(a: Anchorage, langs: string, rows: number, status = ''): string {
+    const f = a.fact;
+    const old = f && f.langs !== langs;
+    return `<div class="bay-fact" id="bf-fact">
+      <span class="lbl">💡 Wissenswertes zur Bucht (optional)</span>
+      ${f
+        ? `${!f.sure ? `<p class="hint bay-ai-warn">⚠️ Der KI-Helfer kennt diesen Ort nicht sicher. Der Satz ist eher allgemein zur Region.</p>` : ''}
+        ${old ? `<p class="hint bay-ai-warn">⚠️ Für eine andere Filmsprache geschrieben, wird nicht verwendet. Bitte neu vorschlagen.</p>` : ''}
+        <textarea id="bf-fact-text" rows="${rows}" maxlength="330">${esc(f.text)}</textarea>
+        <label class="bay-check"><input type="checkbox" id="bf-fact-on"${f.use ? ' checked' : ''}> Geprüft, im Film als Tafel „Wusstest du?“ zeigen</label>`
+        : `<p class="hint" style="margin-top:0">Ein kurzer Satz zu Geschichte, Natur oder einer Besonderheit der Bucht. KI-Fakten können falsch sein: bitte prüfen, bevor du ihn in den Film nimmst. Kostet etwa 0,01 Cent.</p>`}
+      <button class="btn btn-secondary" type="button" id="bf-fact-go">💡 ${f ? 'Neuer Vorschlag' : 'Wissenswertes vorschlagen'}</button>
+      <p class="hint" id="bf-fact-status">${esc(status)}</p>
+    </div>`;
+  }
+
+  private wireFact(a: Anchorage, ctx: ReturnType<typeof bayContext>): void {
+    const langs = ctx.ft.langs;
+    const redraw = (status: string) => {
+      document.getElementById('bf-fact')?.replaceWith(
+        Object.assign(document.createElement('div'), { innerHTML: this.factHtml(a, aiLangsKey(langs), langs.second ? 4 : 3, status) }).firstElementChild!,
+      );
+      this.wireFact(a, ctx);
+    };
+    const save = async () => {
+      if (!a.fact) return;
+      a.fact.text = $<HTMLTextAreaElement>('bf-fact-text').value.trim();
+      a.fact.use = $<HTMLInputElement>('bf-fact-on').checked && !!a.fact.text;
+      a.updatedAt = Date.now();
+      await putAnchorage(a);
+    };
+    const text = document.getElementById('bf-fact-text');
+    if (text) text.onchange = () => void save();
+    const on = document.getElementById('bf-fact-on');
+    if (on) on.onchange = () => void save();
+    $('bf-fact-go').onclick = async () => {
+      const btn = $<HTMLButtonElement>('bf-fact-go');
+      btn.disabled = true;
+      $('bf-fact-status').textContent = '💡 Der KI-Helfer sucht etwas Wissenswertes …';
+      try {
+        const near = [ctx.lastDay?.start, ctx.lastDay?.dest].find((x) => x && x.trim() && x.trim() !== a.name) ?? '';
+        const r = await placeFact(a.name, near, langs, ctx.lastDay?.toernId ?? null);
+        a.fact = { text: r.fact, sure: r.sure, use: false, langs: aiLangsKey(langs), costUsd: r.costUsd, at: Date.now() };
+        a.updatedAt = Date.now();
+        await putAnchorage(a);
+        redraw(`Fertig (${formatCost(r.costUsd)}). Bitte prüfen und erst dann anhaken.`);
+      } catch (err) {
+        btn.disabled = false;
+        $('bf-fact-status').textContent = `⚠️ ${err instanceof AiError ? err.message : `Das hat nicht geklappt: ${(err as Error).message}`}`;
+      }
+    };
   }
 
   /** Hat die KI eine andere Reihenfolge für genau diese Aufnahmen vorgeschlagen? */

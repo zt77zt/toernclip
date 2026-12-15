@@ -17,7 +17,7 @@ import { DEFAULT_TITLE_STYLE, TitleLook } from '../render/titleLook';
 import type { DayFilm, Toern } from '../store/db';
 import { transitionSeconds, type StyleId } from '../transitions';
 import { emptyPlan, ensureCuts } from '../transitions/plan';
-import { aiForFilm, posText, roundAiForFilm, type Anchorage, type Visit } from './anchorage';
+import { aiForFilm, factForFilm, posText, roundAiForFilm, type Anchorage, type Visit } from './anchorage';
 import type { Weather } from '../weather';
 import type { BayShot } from './bayShots';
 
@@ -85,7 +85,7 @@ export async function makeBayFilm(
   const a = inp.place;
   const { ft, lastDay, wind, dates, pos } = bayContext(a, inp.visits, inp.days, inp.toerns);
   const ai = aiForFilm(a, ft.langs);
-  const cards = bayCards(a, wind, ft, ai.cards);
+  const cards = bayCards(a, wind, ft, ai.cards, factForFilm(a, ft.langs));
   const visited = visitDates(dates, ft);
   const clipMax = bayClipMax(inp.shots);
   const groups = spreadCards(cards, inp.shots.map((b) => slotsFor(b.kind, b.kind === 'clip' ? Math.min(clipMax, b.duration ?? clipMax) : VIDEO.photoSec)));
