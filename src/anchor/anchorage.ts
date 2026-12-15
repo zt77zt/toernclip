@@ -84,6 +84,30 @@ export interface BayAi {
   order?: string[];
 }
 
+/** Vom KI-Helfer vorgeschlagene Texte für die Buchten-Runde eines Törns */
+export interface RoundAi {
+  /** Satz unter dem Törnnamen im Titelbild („Haupt / Zweit“) */
+  intro: string;
+  useIntro: boolean;
+  /** eine kurze Zeile je Platz (Kennung des Platzes) */
+  lines: Record<string, string>;
+  useLines: boolean;
+  share: string;
+  useShare: boolean;
+  langs: string;
+  tone: string;
+  costUsd: number;
+  /** zuletzt geändert; die neueste Fassung gewinnt beim Speichern des Törns */
+  at: number;
+  /** vom Skipper abgeschaltet („Ohne KI-Texte“) */
+  off?: boolean;
+}
+
+export function roundAiForFilm(ai: RoundAi | undefined, l: { primary: string; second: string | null }): { intro: string; lines: Record<string, string>; share: string } {
+  if (!ai || ai.off || ai.langs !== aiLangsKey(l)) return { intro: '', lines: {}, share: '' };
+  return { intro: ai.useIntro ? ai.intro.trim() : '', lines: ai.useLines ? ai.lines : {}, share: ai.useShare ? ai.share.trim() : '' };
+}
+
 export function aiLangsKey(l: { primary: string; second: string | null }): string {
   return l.second ? `${l.primary}/${l.second}` : l.primary;
 }

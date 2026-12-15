@@ -7,7 +7,7 @@ import { ClipReader, clipStill } from '../media/clip';
 import { preparePhoto } from '../media/photo';
 import {
   BAY_CLIP_MAX, BAY_END_SEC, BAY_MAP_SEC, BAY_MAX_SEC, BayMap, ROUND_MAP_SEC, RoundMap, approachTail, bayCards, bayShareText, clipWindow,
-  keyCard, kindText, locationLabel, roundShareText, roundTitle, slotsFor, spreadCards, stopCard, stopsText, visitDates, type BayCard,
+  keyCard, kindText, lineCard, locationLabel, roundShareText, roundTitle, slotsFor, spreadCards, stopCard, stopsText, visitDates, type BayCard,
 } from '../render/bayFilm';
 import { TITLE_SEC } from '../render/cards';
 import { exportMp4, pickCodec, type ExportProgress } from '../render/exportMp4';
@@ -17,7 +17,7 @@ import { DEFAULT_TITLE_STYLE, TitleLook } from '../render/titleLook';
 import type { DayFilm, Toern } from '../store/db';
 import { transitionSeconds, type StyleId } from '../transitions';
 import { emptyPlan, ensureCuts } from '../transitions/plan';
-import { aiForFilm, posText, type Anchorage, type Visit } from './anchorage';
+import { aiForFilm, posText, roundAiForFilm, type Anchorage, type Visit } from './anchorage';
 import type { Weather } from '../weather';
 import type { BayShot } from './bayShots';
 
@@ -199,7 +199,9 @@ export async function makeRoundFilm(
     else if (first) still = await clipStill(first.blob, first.trim, 0.5, 2160).catch(() => null);
     const look = new TitleLook(still, DEFAULT_TITLE_STYLE, inp.toern.name.length * 5 + 1);
     if (still && 'close' in still) (still as ImageBitmap).close();
-    items.push({ kind: 'bayTitle', look, top: range as string[], name: inp.toern.name, sub: `${roundTitle(ft)[0]} · ${stopsText(stops.length, ft)[0]}` });
+    const ai = roundAiForFilm(inp.toern.roundAi, ft.langs);
+    const intro = ai.intro ? (ft.own(ai.intro)[0] ?? '') : '';
+    items.push({ kind: 'bayTitle', look, top: range as string[], name: inp.toern.name, sub: intro || `${roundTitle(ft)[0]} · ${stopsText(stops.length, ft)[0]}` });
 
     onStep('Übersichtskarte wird vorbereitet …');
     const head = [roundTitle(ft).join(' · '), stopsText(stops.length, ft)[0]].join('  ·  ');
@@ -211,7 +213,10 @@ export async function makeRoundFilm(
       const key = keyCard(st.a, ft);
       keys.push({ a: st.a, key });
       const shots = stopShots(st.shots);
-      const cards = [stopCard(i + 1, st.a, ft), ...(key ? [key] : [])];
+      const line = ai.lines[st.a.id] ? lineCard(ai.lines[st.a.id], ft) : null;
+      // mit eigener Zeile nur noch die Windrose dazu, sonst wiederholt sich die Notiz
+      const extra = line && !key?.rose ? null : key;
+      const cards = [stopCard(i + 1, st.a, ft), ...(line ? [line] : []), ...(extra ? [extra] : [])];
       const groups = spreadCards(cards, shots.map((b) => slotsFor(b.kind, stopSeconds(b))));
       for (const [k, b] of shots.entries()) {
         if (b.kind === 'photo') items.push({ kind: 'photo', photo: await preparePhoto(b.blob), info: groups[k] });
@@ -237,7 +242,7 @@ export async function makeRoundFilm(
     const res = await exportMp4(scene, (p) => onStep('', p, scene.duration), { signal: opts.signal, preview: opts.preview, audio });
     const safe = inp.toern.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'Toern';
     const file = new File([res.blob], `Buchten-Runde-${safe}${opts.preview ? '-vorschau' : ''}.mp4`, { type: 'video/mp4' });
-    return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: roundShareText(inp.toern.name, keys, range.length ? (range as [string]) : [''], ft) };
+    return { file, durationSec: scene.duration, renderSec: res.seconds, shareText: ai.share || roundShareText(inp.toern.name, keys, range.length ? (range as [string]) : [''], ft) };
   } finally {
     for (const it of items) {
       if (it.kind === 'photo') it.photo.image.close();

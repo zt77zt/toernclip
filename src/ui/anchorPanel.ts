@@ -12,13 +12,14 @@ import { makeHandbook } from '../anchor/handbook';
 import { clipStill } from '../media/clip';
 import { toDataUrl } from '../media/thumb';
 import { canShareFile, downloadFile, shareFile } from '../share';
-import { deleteBayShot, listAllDays, listAnchorages, listBayShots, listToerns, putAnchorage, putBayShot, type DayFilm, type Toern } from '../store/db';
+import { deleteBayShot, listAllDays, listAnchorages, listBayShots, getToern, listToerns, putAnchorage, putBayShot, putToern, type DayFilm, type Toern } from '../store/db';
 import { makeBayShot, placeOfShot, shotsOf, shotsSizeMB, type BayShot } from '../anchor/bayShots';
 import { bayContext, bayFilmSeconds, makeBayFilm, makeRoundFilm, roundFilmSeconds, type BayFilmResult } from '../anchor/bayFilmMake';
-import { bayFactLines, shareFooter } from '../render/bayFilm';
+import { bayFactLines, noNavText, shareFooter } from '../render/bayFilm';
+import { FilmText, loadDefaultLangs } from '../i18n';
 import { aiAvailable, AiError, formatCost, imagePart, loadAiSettings, TONES, type Tone } from '../ai/haiku';
 import { LANG_FULL } from '../ai/dayTexts';
-import { suggestBayTexts, type BayTextShot } from '../ai/bayTexts';
+import { suggestBayTexts, suggestRoundTexts, type BayTextShot } from '../ai/bayTexts';
 import { fillAnchorage, type AnchorFill } from '../ai/anchorFill';
 import type { ExportProgress } from '../render/exportMp4';
 import { ExportCancelled } from '../render/exportMp4';
@@ -730,10 +731,102 @@ export class AnchorPanel {
     box.innerHTML = this.filmControls(
       `🎬 Buchten-Runde „${esc(toern.name)}“`,
       `Die ${withShots.length} Plätze mit Aufnahmen in Besuchsreihenfolge: Übersichtskarte, dann je Bucht ein kurzer Ausschnitt mit Namen und wichtigsten Angaben. Etwa ${sec} s.${missing ? ` ${missing} ${missing === 1 ? 'Platz hat' : 'Plätze haben'} keine Aufnahmen und ${missing === 1 ? 'fehlt' : 'fehlen'}.` : ''}`,
+      aiAvailable() ? '<div class="bay-ai" id="rf-ai"></div>' : '',
     );
     this.wireFilm(`round:${tid}`, () => this.renderRound(), (o, step, x) =>
       makeRoundFilm({ toern, stops: withShots, days: this.days, ...o }, step, x),
     );
+    this.renderRoundAi(toern, withShots);
+  }
+
+  // ---------- KI-Texte für die Buchten-Runde (optional) ----------
+
+  private renderRoundAi(toern: Toern, stops: { a: Anchorage; visits: Visit[] }[], status = ''): void {
+    const box = document.getElementById('rf-ai');
+    if (!box) return;
+    const langs = new FilmText(toern.langs ?? loadDefaultLangs()).langs;
+    const langText = langs.second ? `${LANG_FULL[langs.primary]} und ${LANG_FULL[langs.second]}` : LANG_FULL[langs.primary];
+    const x = toern.roundAi?.off ? undefined : toern.roundAi;
+    const tone = (x?.tone as Tone | undefined) ?? loadAiSettings().tone;
+    const toneSel = `<select id="rf-ai-tone" aria-label="Ton">${TONES.map((t) => `<option value="${t.id}"${t.id === tone ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>`;
+    if (!x) {
+      box.innerHTML = `
+        <span class="lbl">✨ Texte vom KI-Helfer (optional)</span>
+        <p class="hint" style="margin-top:0">Haiku schreibt einen Satz fürs Titelbild, zu jeder Bucht eine kurze Zeile und den Text für Instagram oder YouTube, auf ${esc(langText)}. Gesendet werden nur die Steckbriefe der Plätze, keine Bilder. Kostet etwa 0,1 Cent.</p>
+        <div class="bay-ai-row">${toneSel}<button class="btn btn-secondary" type="button" id="rf-ai-go">✨ Texte vorschlagen</button></div>
+        <p class="hint" id="rf-ai-status">${esc(status)}</p>`;
+    } else {
+      const rows = langs.second ? 3 : 2;
+      box.innerHTML = `
+        <span class="lbl">✨ Texte vom KI-Helfer</span>
+        ${x.langs !== aiLangsKey(langs) ? `<p class="hint bay-ai-warn">⚠️ Die Texte sind für eine andere Filmsprache geschrieben und werden nicht verwendet. Bitte neu vorschlagen.</p>` : ''}
+        <label class="bay-check"><input type="checkbox" id="rf-ai-intro-on"${x.useIntro ? ' checked' : ''}> Satz im Titelbild</label>
+        <textarea id="rf-ai-intro" rows="${rows}" maxlength="180">${esc(x.intro)}</textarea>
+        <label class="bay-check"><input type="checkbox" id="rf-ai-lines-on"${x.useLines ? ' checked' : ''}> Eine Zeile zu jeder Bucht</label>
+        <div class="rf-lines">${stops
+          .map((st, k) => `<label class="field">${k + 1} · ${esc(st.a.name)}<textarea data-line="${esc(st.a.id)}" rows="${rows}" maxlength="120">${esc(x.lines[st.a.id] ?? '')}</textarea></label>`)
+          .join('')}</div>
+        <label class="bay-check"><input type="checkbox" id="rf-ai-share-on"${x.useShare ? ' checked' : ''}> Text für Instagram oder YouTube vom KI-Helfer</label>
+        <textarea id="rf-ai-share" rows="10">${esc(x.share)}</textarea>
+        <div class="bay-ai-row">${toneSel}<button class="btn btn-secondary" type="button" id="rf-ai-go">✨ Neu vorschlagen</button></div>
+        <button class="btn btn-secondary" type="button" id="rf-ai-reset">↺ Ohne KI-Texte</button>
+        <p class="hint" id="rf-ai-status">${esc(status || `Bisher ${formatCost(x.costUsd)} für diese Texte. Änderungen werden sofort gespeichert.`)}</p>`;
+      const save = async () => {
+        const r = toern.roundAi;
+        if (!r) return;
+        r.useIntro = $<HTMLInputElement>('rf-ai-intro-on').checked;
+        r.intro = $<HTMLTextAreaElement>('rf-ai-intro').value;
+        r.useLines = $<HTMLInputElement>('rf-ai-lines-on').checked;
+        box.querySelectorAll<HTMLTextAreaElement>('textarea[data-line]').forEach((t) => (r.lines[t.dataset.line!] = t.value.trim()));
+        r.useShare = $<HTMLInputElement>('rf-ai-share-on').checked;
+        r.share = $<HTMLTextAreaElement>('rf-ai-share').value;
+        r.at = Date.now();
+        await this.saveRoundAi(toern);
+      };
+      box.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[type=checkbox], textarea').forEach((el) => (el.onchange = () => void save()));
+      $('rf-ai-reset').onclick = async () => {
+        if (!window.confirm('Die Texte des KI-Helfers für diese Runde löschen? Der Film nimmt dann wieder die feste Vorlage.')) return;
+        toern.roundAi = { ...x, off: true, at: Date.now() };
+        await this.saveRoundAi(toern);
+        this.renderRoundAi(toern, stops, 'Gelöscht. Der Film nutzt wieder die feste Vorlage.');
+      };
+    }
+    $('rf-ai-go').onclick = () => void this.suggestRoundAi(toern, stops);
+  }
+
+  /** Nur die KI-Texte in den gespeicherten Törn schreiben, damit andere Angaben (Crew, Sprache …) aktuell bleiben */
+  private async saveRoundAi(toern: Toern): Promise<void> {
+    const fresh = (await getToern(toern.id)) ?? toern;
+    fresh.roundAi = toern.roundAi;
+    await putToern(fresh);
+  }
+
+  private async suggestRoundAi(toern: Toern, stops: { a: Anchorage; visits: Visit[] }[]): Promise<void> {
+    if (toern.roundAi && !toern.roundAi.off && !window.confirm('Neue Vorschläge ersetzen die jetzigen Texte des KI-Helfers, auch deine Änderungen daran. Weiter?')) return;
+    const btn = $<HTMLButtonElement>('rf-ai-go');
+    const status = $('rf-ai-status');
+    const tone = ($<HTMLSelectElement>('rf-ai-tone').value as Tone) || 'locker';
+    btn.disabled = true;
+    status.textContent = '✨ Der KI-Helfer schreibt …';
+    try {
+      const ft = new FilmText(toern.langs ?? loadDefaultLangs());
+      const dates = this.days.filter((d) => d.toernId === toern.id).map((d) => d.date).filter(Boolean).sort();
+      const deFt = new FilmText({ primary: 'de', second: null });
+      toern.roundAi = await suggestRoundTexts({
+        toernName: toern.name,
+        dates: dates.length ? deFt.dateRange(dates[0], dates[dates.length - 1]).join(' ') : '',
+        stops: stops.map((st) => ({ place: st.a, facts: bayFactLines(st.a, null, st.visits.filter((v) => !v.start).map((v) => v.date)).filter((f) => !f.startsWith('Position')) })),
+        langs: ft.langs,
+        tone,
+        footer: `(${noNavText(ft)})`,
+        toernId: toern.id,
+      });
+      await this.saveRoundAi(toern);
+      this.renderRoundAi(toern, stops, `Fertig (${formatCost(toern.roundAi.costUsd)}). Schau drüber und ändere, was nicht passt. Danach „🎬 Erstellen“.`);
+    } catch (err) {
+      btn.disabled = false;
+      status.textContent = `⚠️ ${err instanceof AiError ? err.message : `Das hat nicht geklappt: ${(err as Error).message}`}`;
+    }
   }
 
   private async shotAction(a: Anchorage, id: string, act: 'up' | 'down' | 'del'): Promise<void> {

@@ -4,6 +4,7 @@ import type { Yacht } from '../certificate/certificate';
 import type { BoatKind } from '../render/boat';
 import type { Weather } from '../weather';
 import type { DayLog, EngineToern } from '../logbook/dayLog';
+import type { RoundAi } from '../anchor/anchorage';
 import type { MapStyle } from '../render/routeCard';
 import type { CrewMember } from '../render/crewCard';
 import type { Signoff } from '../briefing/signoff';
@@ -50,6 +51,8 @@ export interface Toern {
   boat?: BoatKind;
   /** Kartenstil der Routenkarte */
   mapStyle?: MapStyle;
+  /** Texte des KI-Helfers für die Buchten-Runde (optional) */
+  roundAi?: RoundAi;
   /** Crew (ohne Skipper) für Abspann und Meilennachweise */
   crew?: CrewMember[];
   /** Motorstunden-Zähler bei Übernahme und Rückgabe der Yacht */
@@ -176,13 +179,27 @@ export async function getToern(id: string): Promise<Toern | undefined> {
   return tx<Toern | undefined>('toerns', 'readonly', (s) => s.get(id));
 }
 
+/**
+ * Texte des KI-Helfers für die Buchten-Runde werden nur in „Meine Ankerplätze“ geändert. Andere Bereiche
+ * halten eigene Kopien des Törns; damit deren Speichern sie nicht verliert, gilt immer die neueste Fassung.
+ */
+async function keepRoundAi(t: Toern): Promise<Toern> {
+  const old = await getToern(t.id);
+  const o = old?.roundAi;
+  if (o && (!t.roundAi || (t.roundAi.at ?? 0) < (o.at ?? 0))) return { ...t, roundAi: o };
+  return t;
+}
+
 /** Törn mit vorhandener Kennung speichern (Sicherung laden). */
 export async function putToern(t: Toern): Promise<void> {
-  await tx('toerns', 'readwrite', (s) => s.put(t));
+  const keep = await keepRoundAi(t);
+  if (keep !== t) t.roundAi = keep.roundAi;
+  await tx('toerns', 'readwrite', (s) => s.put(keep));
 }
 
 export async function renameToern(t: Toern, name: string): Promise<void> {
-  await tx('toerns', 'readwrite', (s) => s.put({ ...t, name: name.trim() || t.name }));
+  const keep = await keepRoundAi(t);
+  await tx('toerns', 'readwrite', (s) => s.put({ ...keep, name: name.trim() || t.name }));
 }
 
 /** Eigenes Titelbild (nur im Titel, nicht in der Aufnahmenliste) */

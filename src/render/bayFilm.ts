@@ -524,6 +524,17 @@ export function shareFooter(pos: string, ft: FilmText): string {
   return `📍 ${pos}\n(${T[ft.langs.primary].noNav})`;
 }
 
+/** Hinweis „Keine Navigationsgrundlage“ in der Hauptsprache */
+export function noNavText(ft: FilmText): string {
+  return T[ft.langs.primary].noNav;
+}
+
+/** Einblendung mit einer eigenen Zeile zur Bucht (z. B. vom KI-Helfer) */
+export function lineCard(text: string, ft: FilmText): BayCard | null {
+  const own = ft.own(text);
+  return own.length ? { label: bi(ft, (d) => d.note), value: own as Bi } : null;
+}
+
 /** Angaben zum Platz als deutsche Zeilen für den KI-Helfer (ohne Notizen und Restaurant) */
 export function bayFactLines(a: Anchorage, wind: Weather | null, dates: string[]): string[] {
   const de = new FilmText({ primary: 'de', second: null });

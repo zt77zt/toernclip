@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import type { FilmLangs } from '../i18n';
-import { aiLangsKey, aiSrcKey, type Anchorage, type BayAi } from '../anchor/anchorage';
+import { aiLangsKey, aiSrcKey, type Anchorage, type BayAi, type RoundAi } from '../anchor/anchorage';
 import { ask, TONES, type ImagePart, type Tone } from './haiku';
 import { clip, LANG_FULL, langRule } from './dayTexts';
 
@@ -136,5 +136,82 @@ export async function suggestBayTexts(i: BayTextInput): Promise<BayAi> {
     costUsd,
     at: Date.now(),
     ...(shots.length ? { captions, useCaptions: true, people, order } : {}),
+  };
+}
+
+// ---------- Buchten-Runde eines Törns ----------
+
+const RoundSchema = z.object({
+  intro: z.string(),
+  lines: z.array(z.object({ stop: z.number().int(), line: z.string() })),
+  youtubeTitle: z.string(),
+  post: z.string(),
+  hashtags: z.array(z.string()),
+});
+
+export interface RoundTextInput {
+  toernName: string;
+  /** „9.–16. Oktober 2026“ */
+  dates: string;
+  /** Plätze in Besuchsreihenfolge mit ihren Angaben als deutsche Zeilen */
+  stops: { place: Anchorage; facts: string[] }[];
+  langs: FilmLangs;
+  tone: Tone;
+  /** Schluss des Teilen-Texts, kommt von der App */
+  footer: string;
+  toernId?: string | null;
+}
+
+export async function suggestRoundTexts(i: RoundTextInput): Promise<RoundAi> {
+  const tone = TONES.find((t) => t.id === i.tone)?.prompt ?? TONES[0].prompt;
+  const main = LANG_FULL[i.langs.primary];
+  const n = i.stops.length;
+  const list = i.stops
+    .map(({ place: a, facts }, k) =>
+      [`Platz ${k + 1}: ${a.name}`, ...facts, a.notes.trim() ? `Notizen: ${a.notes.trim()}` : '', a.resto.trim() ? `Restaurant: ${a.resto.trim()}` : '']
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .join('\n\n');
+  const { data, costUsd } = await ask({
+    system: SYSTEM,
+    content: [
+      `Törn: ${i.toernName}${i.dates ? ` (${i.dates})` : ''}\nDer Film zeigt die ${n} Ankerplätze und Häfen dieses Törns nacheinander, mit Übersichtskarte.`,
+      list,
+      'Schreibe:\n' +
+        `- intro: ein Satz unter dem Törnnamen im Titelbild, der die Runde vorstellt. ${langRule(i.langs, 70)}\n` +
+        `- lines: genau ${n} Einträge (stop = Nummer 1 bis ${n}), je eine kurze Zeile, was diesen Platz besonders macht, nur aus seinen Angaben und Notizen. ` +
+        `Nicht den Namen wiederholen. ${langRule(i.langs, 45)}\n` +
+        `- youtubeTitle: Titel für YouTube auf ${main}, höchstens 70 Zeichen.\n` +
+        `- post: Beschreibung für Instagram oder YouTube auf ${main}: ein Einleitungssatz, dann je Platz eine Zeile mit Nummer, Name und dem Wichtigsten, ` +
+        'ein paar passende Emojis. Ohne Hashtags, ohne Positionen, ohne Hinweis zur Navigation (das fügt die App an).\n' +
+        `- hashtags: 6 bis 10 Hashtags ohne #, auf ${main} und Englisch; die Region nur, wenn du sie sicher kennst.\n` +
+        `Ton: ${tone}.`,
+    ],
+    schema: RoundSchema,
+    maxTokens: 6000,
+    toernId: i.toernId,
+  });
+  const lines: Record<string, string> = {};
+  for (const x of data.lines) {
+    const st = i.stops[x.stop - 1];
+    if (st && x.line.trim()) lines[st.place.id] = clip(x.line.trim(), 120);
+  }
+  const tags = [...new Set(data.hashtags.map(tagOf).filter((t) => t.length > 1))].slice(0, 12).map((t) => `#${t}`);
+  const share = [clip(data.youtubeTitle.trim(), 100), '', clip(data.post.trim(), 1500), '', i.footer, '', tags.join(' ')]
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return {
+    intro: clip(data.intro.trim(), 180),
+    useIntro: true,
+    lines,
+    useLines: true,
+    share,
+    useShare: true,
+    langs: aiLangsKey(i.langs),
+    tone: i.tone,
+    costUsd,
+    at: Date.now(),
   };
 }
