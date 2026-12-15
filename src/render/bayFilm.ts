@@ -34,7 +34,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Ankerplatz', buoy: 'Bojenfeld', marina: 'Marina', place: 'Liegeplatz',
     ground: 'Grund', depth: 'Tiefe', hold: 'Halt', swell: 'Schwell', shelter: 'Geschützt bei Wind aus',
     wind: 'Wind bei unserem Besuch', note: 'Gut zu wissen', resto: 'Restaurant', location: 'Lage',
-    visited: 'Besucht', noNav: 'Keine Navigationsgrundlage', round: 'Unsere Buchten',
+    visited: 'Besucht', noNav: 'Keine Navigationsgrundlage', round: 'Unsere Buchten', fact: 'Wusstest du?',
     Sand: 'Sand', Seegras: 'Seegras', Schlamm: 'Schlamm', Kies: 'Kies', Fels: 'Fels',
     good: 'gut', medium: 'mittel', poor: 'schlecht', calm: 'ruhig', some: 'etwas Schwell', rolly: 'unruhig',
   },
@@ -42,7 +42,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Kotwicowisko', buoy: 'Pole boi', marina: 'Marina', place: 'Postój',
     ground: 'Dno', depth: 'Głębokość', hold: 'Trzymanie', swell: 'Fala', shelter: 'Osłona przy wietrze z',
     wind: 'Wiatr podczas naszego postoju', note: 'Warto wiedzieć', resto: 'Restauracja', location: 'Położenie',
-    visited: 'Odwiedzone', noNav: 'Nie do celów nawigacyjnych', round: 'Nasze zatoki',
+    visited: 'Odwiedzone', noNav: 'Nie do celów nawigacyjnych', round: 'Nasze zatoki', fact: 'Czy wiesz, że…',
     Sand: 'piasek', Seegras: 'trawa morska', Schlamm: 'muł', Kies: 'żwir', Fels: 'skała',
     good: 'dobre', medium: 'średnie', poor: 'słabe', calm: 'spokojnie', some: 'lekka fala', rolly: 'rozkołys',
   },
@@ -50,7 +50,7 @@ const T: Record<Lang, Dict> = {
     anchor: 'Anchorage', buoy: 'Mooring field', marina: 'Marina', place: 'Berth',
     ground: 'Seabed', depth: 'Depth', hold: 'Holding', swell: 'Swell', shelter: 'Sheltered from',
     wind: 'Wind during our stay', note: 'Good to know', resto: 'Restaurant', location: 'Location',
-    visited: 'Visited', noNav: 'Not for navigation', round: 'Our anchorages',
+    visited: 'Visited', noNav: 'Not for navigation', round: 'Our anchorages', fact: 'Did you know?',
     Sand: 'sand', Seegras: 'seagrass', Schlamm: 'mud', Kies: 'gravel', Fels: 'rock',
     good: 'good', medium: 'fair', poor: 'poor', calm: 'calm', some: 'some swell', rolly: 'rolly',
   },
@@ -110,7 +110,7 @@ function noteParts(text: string): string[] {
  * Alle Einblendungen aus dem Steckbrief, in Film-Reihenfolge. Fehlende Angaben fallen weg.
  * ai: kurze Einblendungen des KI-Helfers statt der eigenen Notizen und des Restaurants.
  */
-export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText, ai?: { notes: string[]; resto: string } | null): BayCard[] {
+export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText, ai?: { notes: string[]; resto: string } | null, fact = ''): BayCard[] {
   const out: BayCard[] = [];
   const f = (n: number, l: Lang) => n.toLocaleString(LOCALE[l], { maximumFractionDigits: 1 });
   if (a.ground.length) out.push({ label: bi(ft, (d) => d.ground), value: bi(ft, (d) => a.ground.map((g) => d[g] ?? g).join(', ')) });
@@ -130,6 +130,10 @@ export function bayCards(a: Anchorage, wind: Weather | null, ft: FilmText, ai?: 
   if (wind && (wind.bft != null || wind.dir)) {
     const w = bi(ft, (_d, l) => windText(wind, l));
     if (w[0]) out.push({ label: bi(ft, (d) => d.wind), value: w });
+  }
+  if (fact) {
+    const own = ft.own(fact);
+    if (own.length) out.push({ label: bi(ft, (d) => d.fact), value: own as Bi });
   }
   for (const n of ai ? ai.notes : noteParts(a.notes)) {
     const own = ft.own(n);
@@ -151,7 +155,8 @@ export function spreadCards(cards: BayCard[], slotsPerShot: number[]): BayCard[]
   const total = slotsPerShot.reduce((s, n) => s + n, 0);
   const out: BayCard[][][] = slotsPerShot.map((n) => Array.from({ length: n }, () => []));
   if (!total) return out;
-  const per = Math.min(2, Math.ceil(cards.length / total));
+  // meist eine oder zwei je Platz; bei wenigen Aufnahmen höchstens drei, damit nichts wegfällt
+  const per = Math.min(3, Math.ceil(cards.length / total));
   const flat = out.flat();
   cards.slice(0, per * total).forEach((c, i) => flat[Math.floor(i / per)].push(c));
   return out.map((slots) => slots.filter((x) => x.length));
@@ -510,9 +515,9 @@ export function bayShareText(a: Anchorage, cards: BayCard[], visited: Bi, pos: s
     `⚓ ${a.name} – ${d[a.kind || 'place']}${a.stars ? ` ${'★'.repeat(a.stars)}` : ''}`,
     `📍 ${pos}`,
     '',
-    ...cards.map((c) => `${c.label[0]}: ${c.value[0]}`),
+    ...cards.map((c) => `${c.label[0]}${/[?…]$/.test(c.label[0]) ? ' ' : ': '}${c.value[0]}`),
     '',
-    `${d.visited}: ${visited[0]}`,
+    ...(visited[0] ? [`${d.visited}: ${visited[0]}`] : []),
     `(${d.noNav})`,
     '',
     `${TAGS[l]}${tag.length > 1 ? ` ${tag}` : ''}`,

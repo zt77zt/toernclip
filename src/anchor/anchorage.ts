@@ -52,6 +52,8 @@ export interface Anchorage {
   removed?: boolean;
   /** Textvorschläge des KI-Helfers für den Buchtenfilm (optional) */
   ai?: BayAi;
+  /** „Wusstest du?“ zur Bucht vom KI-Helfer, im Film nur nach Prüfung angehakt */
+  fact?: BayFact;
   createdAt: number;
   updatedAt: number;
 }
@@ -82,6 +84,23 @@ export interface BayAi {
   people?: Record<string, string>;
   /** vorgeschlagene Reihenfolge der Aufnahmen */
   order?: string[];
+}
+
+export interface BayFact {
+  text: string;
+  /** false: die KI kennt den Ort nicht sicher, Satz ist allgemein zur Region */
+  sure: boolean;
+  /** im Buchtenfilm als eigene Tafel zeigen (Standard aus) */
+  use: boolean;
+  langs: string;
+  costUsd: number;
+  at: number;
+}
+
+/** Fakt für den Film: nur angehakt und in passender Sprache */
+export function factForFilm(a: Anchorage, l: { primary: string; second: string | null }): string {
+  const f = a.fact;
+  return f && f.use && f.langs === aiLangsKey(l) ? f.text.trim() : '';
 }
 
 /** Vom KI-Helfer vorgeschlagene Texte für die Buchten-Runde eines Törns */
