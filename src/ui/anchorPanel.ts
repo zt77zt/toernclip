@@ -514,7 +514,7 @@ export class AnchorPanel {
     const langs = ctx.ft.langs;
     const redraw = (status: string) => {
       document.getElementById('bf-fact')?.replaceWith(
-        Object.assign(document.createElement('div'), { innerHTML: this.factHtml(a, aiLangsKey(langs), langs.second ? 3 : 2, status) }).firstElementChild!,
+        Object.assign(document.createElement('div'), { innerHTML: this.factHtml(a, aiLangsKey(langs), langs.second ? 4 : 3, status) }).firstElementChild!,
       );
       this.wireFact(a, ctx);
     };
