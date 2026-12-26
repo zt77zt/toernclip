@@ -37,13 +37,19 @@ export interface SceneCut {
   seconds: number;
 }
 
+export const photoTime = (): TimelineItem => ({ kind: 'still', duration: VIDEO.photoSec, range: VIDEO.photoBeatSec });
+export const titleTime = (): TimelineItem => ({ kind: 'still', duration: TITLE_SEC, range: { min: TITLE_SEC, max: TITLE_SEC + 1 } });
+/** Die Route wird immer zu Ende gezeichnet und darf danach etwas länger stehen. */
+export const routeTime = (sec: number): TimelineItem => ({ kind: 'still', duration: sec, range: { min: sec, max: sec + 1.5 } });
+
 export function timelineItem(it: SceneItem): TimelineItem {
   switch (it.kind) {
     case 'photo':
-      return { kind: 'still', duration: VIDEO.photoSec };
+      return photoTime();
     case 'clip':
       return { kind: 'clip', duration: it.clip.duration };
     case 'title':
+      return titleTime();
     case 'titleText':
     case 'bayTitle':
       return { kind: 'still', duration: TITLE_SEC };
@@ -52,7 +58,7 @@ export function timelineItem(it: SceneItem): TimelineItem {
     case 'bayEnd':
       return { kind: 'still', duration: BAY_END_SEC };
     case 'route':
-      return { kind: 'still', duration: it.seconds ?? ROUTE_SEC };
+      return routeTime(it.seconds ?? ROUTE_SEC);
     case 'thanks':
       return { kind: 'still', duration: THANKS_SEC };
     case 'crew':
@@ -88,15 +94,22 @@ export class Scene {
     private readonly items: SceneItem[],
     cuts: SceneCut[] = [],
     private readonly ft: FilmText = new FilmText(),
+    /** Dauer je Element, wenn die Schnitte auf den Takt gelegt sind (planToBeats) */
+    durations: number[] | null = null,
   ) {
     this.segs = buildTimeline(
-      items.map(timelineItem),
+      items.map((it, i) => ({ ...timelineItem(it), ...(durations && { duration: durations[i] }) })),
       cuts.map((c) => c.seconds),
     );
     this.transitions = cuts.map((c) => getTransition(c.transition));
     this.duration = totalSeconds(this.segs);
     let n = 0;
     this.clipNo = items.map((it) => (it.kind === 'clip' ? n++ : -1));
+  }
+
+  /** Platz eines Elements im Film */
+  segment(i: number): Segment {
+    return this.segs[i];
   }
 
   async draw(ctx: CanvasRenderingContext2D, t: number): Promise<void> {

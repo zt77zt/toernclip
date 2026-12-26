@@ -168,6 +168,11 @@
         <button id="ai-undo" class="btn btn-secondary" type="button" hidden>↩️ Rückgängig</button>
       </section>
 
+      <section class="card" id="song-card">
+        <h2>🎵 Musik</h2>
+        <div id="song-panel"></div>
+      </section>
+
       <section class="card step-sec" id="sec-trans" data-step="trans">
         <h2>Übergänge</h2>
         <div class="seg" id="style-buttons" role="group" aria-label="Stil"></div>
@@ -252,14 +257,15 @@
         <details class="panel" id="gesamt-box">
           <summary>🎞️ Gesamtfilm</summary>
           <div class="panel-head"><button class="back" type="button" data-back>‹ Törn</button><h2>🎞️ Gesamtfilm</h2></div>
-          <div class="field">Musik (optional)
+          <p id="toern-song" class="share-note" hidden></p>
+          <div class="field">Musik nur für den Gesamtfilm (optional)
           <label class="btn btn-secondary" for="music-input">🎵 Musik wählen</label>
           <input id="music-input" type="file" accept="audio/*" hidden />
           <div id="music-box" class="music-box" hidden>
             <span id="music-name"></span>
             <button id="music-remove" class="icon-btn" aria-label="Musik entfernen">✕</button>
           </div>
-          <p class="hint">Wird an die Filmlänge angepasst: gekürzt oder wiederholt, mit Ein- und Ausblenden. Ohne Musik bleibt der Film stumm.</p>
+          <p class="hint">Meist nicht nötig: Das Lied des Törns (Heute → Musik) läuft von selbst durch. Eine Musik von hier läuft stattdessen bei Titel, Route, Abspann und an Tagen ohne Lied.</p>
         </div>
           <label class="check"><input type="checkbox" id="crew-toggle" /> Crew am Anfang zeigen (nach dem Titel)</label>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
@@ -639,7 +645,7 @@
       <h2 id="result-title">5. Fertig</h2>
       <video id="result-video" controls playsinline loop></video>
       <p id="result-info" class="hint"></p>
-      <p id="preview-note" class="share-note" hidden>⚡ Das ist die Vorschau in halber Auflösung. Passt alles, dann „🎬 Video erstellen“ bzw. „🎬 Gesamtfilm erstellen“ für den fertigen Film.</p>
+      <p id="preview-note" class="share-note" hidden>⚡ Das ist die Vorschau in halber Auflösung. Passt alles, dann „🎬 Video erstellen“ bzw. „🎬 Gesamtfilm erstellen“ für den fertigen Film. <span id="preview-silent" hidden>Die Vorschau des Gesamtfilms ist ohne Ton.</span></p>
       <button id="download-btn" class="btn btn-primary">⬇️ Auf dem Handy speichern</button>
       <p class="hint" id="download-hint">Landet im Ordner „Download“. In Google Fotos: Sammlungen → Auf diesem Gerät → Download.</p>
       <button id="share-btn" class="btn btn-secondary">📤 Teilen (WhatsApp, Drive …)</button>

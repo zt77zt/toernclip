@@ -7,8 +7,8 @@ import { AiToernPanel } from './ui/aiToernPanel';
 import { ClipReader, clipStill, type ClipTrim, isVideoFile, probeClip } from './media/clip';
 import { preparePhoto } from './media/photo';
 import { ExportCancelled, exportMp4, pickCodec } from './render/exportMp4';
-import { endSeconds, hasEnd, hasTitle, TITLE_SEC, type DayInfo } from './render/cards';
-import { Scene, type SceneItem } from './render/scene';
+import { endSeconds, formatDateDe, hasEnd, hasTitle, type DayInfo } from './render/cards';
+import { photoTime, routeTime, Scene, timelineItem, titleTime, type SceneItem } from './render/scene';
 import { buildTimeline, totalSeconds, type TimelineItem } from './render/timeline';
 import { canShareFile, downloadFile, keepAwake, shareFile } from './share';
 import { TransitionsPanel } from './ui/transitionsPanel';
@@ -42,6 +42,10 @@ import { FilmText, langsLabel, loadDefaultLangs, saveDefaultLangs, thanksUrlFor,
 import { putToern, renameToern } from './store/db';
 import type { BoatKind } from './render/boat';
 import { fitMusic } from './media/music';
+import type { SongAnalysis } from './media/beats';
+import { toernSound } from './media/toernSound';
+import { continueAfter, isToernSong, planSong, TOERN_FADE, type Song, type SongPlan, type SongUse } from './render/daySong';
+import { SongPanel } from './ui/songPanel';
 import { preloadLogos } from './brand/logo';
 import { StoryPanel } from './ui/storyPanel';
 import { AnchorPanel } from './ui/anchorPanel';
@@ -369,7 +373,7 @@ skContact.addEventListener('change', () => {
 
 /** Was gerade im Ergebnis-Bereich gezeigt wird. */
 type ResultKind =
-  | { kind: 'day'; day: DayInfo; route: RouteData | null; durationSec: number }
+  | { kind: 'day'; day: DayInfo; route: RouteData | null; durationSec: number; song?: SongUse }
   | { kind: 'toern'; name: string; langs: FilmLangs }
   | { kind: 'preview'; of: 'day' | 'toern' }
   | { kind: 'saved' };
@@ -381,6 +385,25 @@ const transitions = new TransitionsPanel(
   $<HTMLOListElement>('cut-list'),
   () => updateSummary(),
 );
+
+const songPanel = new SongPanel($('song-panel'), {
+  onChange: () => {
+    updateSummary();
+    const s = songPanel.toern();
+    $('toern-song').hidden = !s;
+    $('toern-song').textContent = s ? `🎵 „${s.name}“ läuft durch den ganzen Film.` : '';
+  },
+  continues: (song) => continueFrom(song),
+});
+
+/** Letzter gespeicherter Tag vor heute, der das Törn-Lied benutzt: dort geht es weiter. */
+function continueFrom(song: Song): { label: string; at: number } | null {
+  const prev = toernPanel
+    .days()
+    .filter((d) => d.date < dayFields.date.value && d.song?.id === song.id)
+    .pop();
+  return prev?.song ? { label: formatDateDe(prev.date), at: continueAfter(song.analysis, prev.song, prev.durationSec) } : null;
+}
 
 const routePanel = new RoutePanel(
   {
@@ -528,6 +551,7 @@ for (const el of [...Object.values(dayFields), ...Object.values(weatherFields)])
 // Übergänge des Tages laden (nach Wechsel des Datums die gespeicherte Auswahl dieses Tages)
 dayFields.date.addEventListener('change', () => {
   transitions.setDate(dayFields.date.value);
+  void songPanel.setDate(dayFields.date.value);
   routePanel.dateChanged();
 });
 
@@ -772,13 +796,27 @@ function updateMapPhotosHint(): void {
 function plannedTimeline(): TimelineItem[] {
   const day = readDay();
   const out: TimelineItem[] = [];
-  if (hasTitle(day)) out.push({ kind: 'still', duration: TITLE_SEC });
-  if (routePanel.getRoute()) out.push({ kind: 'still', duration: ROUTE_SEC + routeExtraSec(mapPhotoCount()) });
+  if (hasTitle(day)) out.push(titleTime());
+  if (routePanel.getRoute()) out.push(routeTime(ROUTE_SEC + routeExtraSec(mapPhotoCount())));
   for (const it of items) {
-    out.push(it.kind === 'clip' ? { kind: 'clip', duration: clipLen(it) } : { kind: 'still', duration: VIDEO.photoSec });
+    out.push(it.kind === 'clip' ? { kind: 'clip', duration: clipLen(it) } : photoTime());
   }
   if (hasEnd(day)) out.push({ kind: 'still', duration: endSeconds(day) });
   return out;
+}
+
+let lastPlan: { key: string; analysis: SongAnalysis; plan: SongPlan } | null = null;
+/** Schnitte auf die Schläge des Tageslieds legen, null ohne Lied. Neu gerechnet wird nur, wenn sich etwas geändert hat. */
+function songPlan(timeline: TimelineItem[]): SongPlan | null {
+  const song = songPanel.current();
+  if (!song) return null;
+  const wanted = transitions.cutSeconds();
+  const continueAt = isToernSong(song) ? (continueFrom(song)?.at ?? null) : null;
+  const key = JSON.stringify([timeline, wanted, song.key, song.start, continueAt]);
+  if (lastPlan?.key !== key || lastPlan.analysis !== song.analysis) {
+    lastPlan = { key, analysis: song.analysis, plan: planSong(song, timeline, wanted, continueAt) };
+  }
+  return lastPlan.plan;
 }
 
 /** Namen der Elemente in Videoreihenfolge, für die Schnitt-Liste. */
@@ -804,7 +842,8 @@ function updateSummary(): void {
     n === 0
       ? 'Noch nichts gewählt. Empfohlen: 3 bis 10 Fotos oder Clips.'
       : `${n} von ${MAX_ITEMS}. Reihenfolge mit ▲ ▼ ändern.`;
-  renderBtn.disabled = n === 0 || busy || loading || broken;
+  renderBtn.disabled = n === 0 || busy || loading || broken || songPanel.pending;
+  songPanel.showPlan(null);
   if (n === 0) {
     lengthHint.textContent = `Fotos je ${VIDEO.photoSec} s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.`;
   } else if (loading) {
@@ -812,8 +851,16 @@ function updateSummary(): void {
   } else if (broken) {
     lengthHint.textContent = 'Bitte die markierte Aufnahme entfernen.';
   } else {
-    const total = totalSeconds(buildTimeline(plannedTimeline(), transitions.cutSeconds()));
-    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Route, Fotos je ${VIDEO.photoSec} s, Clips voll, Schlussbild). Hochformat 1080 × 1920, ohne Ton.`;
+    const timeline = plannedTimeline();
+    const plan = songPlan(timeline);
+    songPanel.showPlan(plan);
+    const total = totalSeconds(
+      plan
+        ? buildTimeline(timeline.map((it, i) => ({ ...it, duration: plan.durations[i] })), plan.cutSeconds)
+        : buildTimeline(timeline, transitions.cutSeconds()),
+    );
+    const photos = plan ? `Fotos ${VIDEO.photoBeatSec.min} bis ${VIDEO.photoBeatSec.max} s im Takt` : `Fotos je ${VIDEO.photoSec} s`;
+    lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Route, ${photos}, Clips voll, Schlussbild). Hochformat 1080 × 1920, ${plan ? 'mit Lied' : 'ohne Ton'}.`;
   }
 }
 
@@ -1008,7 +1055,15 @@ async function render(preview = false): Promise<void> {
     if (hasEnd(day)) {
       sceneItems.push({ kind: 'end', info: day, contact: skipper.contactInDayFilms ? contactLine(skipper) : '' });
     }
-    const scene = new Scene(sceneItems, transitions.sceneCuts(), new FilmText(currentLangs()));
+    const song = songPanel.current();
+    const plan = songPlan(sceneItems.map(timelineItem));
+    const cuts = transitions.sceneCuts().map((c, i) => (plan ? { ...c, seconds: plan.cutSeconds[i] } : c));
+    const scene = new Scene(sceneItems, cuts, new FilmText(currentLangs()), plan?.durations);
+    let audio: AudioBuffer | null = null;
+    if (song && plan) {
+      setProgress(0, 'Lied wird angepasst …');
+      audio = await fitMusic(song.file, scene.duration, plan.start, song.analysis);
+    }
     const res = await exportMp4(
       scene,
       (p) =>
@@ -1016,11 +1071,11 @@ async function render(preview = false): Promise<void> {
           p.fraction,
           `${preview ? 'Vorschau' : 'Video'} wird erstellt … ${Math.round(p.fraction * 100)} % (${fmtDuration(p.fraction * scene.duration)} von ${fmtDuration(scene.duration)})`,
         ),
-      { signal: abort.signal, preview },
+      { signal: abort.signal, preview, audio },
     );
-    resultKind = preview ? { kind: 'preview', of: 'day' } : { kind: 'day', day, route: route ?? null, durationSec: scene.duration };
+    resultKind = preview ? { kind: 'preview', of: 'day' } : { kind: 'day', day, route: route ?? null, durationSec: scene.duration, song: song && plan ? { id: song.id, start: plan.start } : undefined };
     const stamp = /^\d{4}-\d{2}-\d{2}$/.test(day.date) ? day.date : todayIso();
-    showResult(res.blob, `toernclip-${stamp}${preview ? '-vorschau' : ''}.mp4`, `${res.codec.toUpperCase()} · erstellt in ${Math.round(res.seconds)} s`);
+    showResult(res.blob, `toernclip-${stamp}${preview ? '-vorschau' : ''}.mp4`, [res.codec.toUpperCase(), res.audioCodec ? `Lied ${res.audioCodec.toUpperCase()}` : 'ohne Ton', `erstellt in ${Math.round(res.seconds)} s`].join(' · '));
   } catch (err) {
     if (err instanceof ExportCancelled) {
       showError('Abgebrochen.');
@@ -1053,6 +1108,7 @@ function showResult(blob: Blob, name: string, extra: string): void {
   downloadBtn.hidden = isPreview;
   $('download-hint').hidden = isPreview;
   $('preview-note').hidden = !isPreview;
+  $('preview-silent').hidden = !(resultKind.kind === 'preview' && resultKind.of === 'toern');
   resultCard.dataset.kind = resultKind.kind;
   resultTitle.textContent =
     resultKind.kind === 'toern'
@@ -1115,6 +1171,7 @@ function startNewDay(): void {
   aiPanel?.reset();
   storyPanel.reset();
   transitions.setDate(dayFields.date.value);
+  void songPanel.setDate(dayFields.date.value, true);
   resultCard.hidden = true;
   resultKind = { kind: 'saved' };
   resultFile = null;
@@ -1179,6 +1236,7 @@ saveBtn.addEventListener('click', async () => {
       bay: rk.day.bay.trim(),
       route: rk.route,
       durationSec: rk.durationSec,
+      song: rk.song,
       sizeBytes: resultFile.size,
       video: resultFile,
       dayText: rk.day.dayText.trim(),
@@ -1189,6 +1247,7 @@ saveBtn.addEventListener('click', async () => {
       log: hasLog(logPanel.read()) ? logPanel.read() : undefined,
       thumb,
     });
+    await songPanel.adopt(toern.id);
     const bayNote = await saveBayShots(dayId, replaced, rk.route, toern.name);
     saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Zu finden unten im Bereich „Törn“.${bayNote}`;
     void anchorPanel.updateTile();
@@ -1261,14 +1320,20 @@ async function renderToern(preview = false): Promise<void> {
       sceneItems.push({ kind: 'clip', clip: await ClipReader.open(days[i].video) });
     }
     if (toernPanel.thanksOn) sceneItems.push({ kind: 'thanks', skipper });
-    const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: 0.8 }));
+    const cuts = sceneItems.slice(1).map(() => ({ transition: 'fade', seconds: TOERN_FADE }));
     const scene = new Scene(sceneItems, cuts, ft);
 
     let audio: AudioBuffer | null = null;
     const music = toernPanel.musicFile;
-    if (music && !preview) {
-      setProgress(0, 'Musik wird angepasst …');
-      audio = await fitMusic(music, scene.duration);
+    if (!preview) {
+      setProgress(0, 'Ton wird vorbereitet …');
+      const firstDay = sceneItems.findIndex((it) => it.kind === 'clip');
+      audio = await toernSound(
+        days.map((d, i) => ({ video: d.video, start: scene.segment(firstDay + i).start, end: scene.segment(firstDay + i).end, song: d.song })),
+        songPanel.toern(),
+        music,
+        scene.duration,
+      );
     }
     const res = await exportMp4(
       scene,
@@ -1456,6 +1521,7 @@ const crewToggle = $<HTMLInputElement>('crew-toggle');
 crewToggle.checked = localStorage.getItem('toernclip.crewCredits') !== '0';
 crewToggle.addEventListener('change', () => localStorage.setItem('toernclip.crewCredits', crewToggle.checked ? '1' : '0'));
 toernPanel.onCurrent = (t) => {
+  void songPanel.setToern(t?.id ?? null);
   showLangs();
   if ($<HTMLDetailsElement>('gesamt-box').open) titleToern?.refresh();
   crewPanel.set(t);
@@ -1612,6 +1678,7 @@ function setBusy(b: boolean): void {
   fileInput.disabled = b;
   for (const el of Object.values(dayFields)) el.disabled = b;
   transitions.setDisabled(b);
+  songPanel.setDisabled(b);
   routePanel.setDisabled(b);
   toernPanel.setDisabled(b);
   certPanel.setDisabled(b);
@@ -1712,6 +1779,7 @@ aiToernPanel = new AiToernPanel({
 window.addEventListener('toernclip-ai', () => aiToernPanel?.refresh());
 
 transitions.setDate(dayFields.date.value);
+void songPanel.setDate(dayFields.date.value);
 routePanel.dateChanged();
 renderList();
 
