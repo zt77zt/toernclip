@@ -1,14 +1,6 @@
 import type { Beat } from '../media/beats';
 import type { TimelineItem } from './timeline';
 
-/** Mit Lied steht ein Foto zwischen 3 und 5 Sekunden (gemessen von Schnittmitte zu Schnittmitte). */
-export const BEAT_PHOTO_SEC = { min: 3, max: 5 } as const;
-
-export interface BeatItem extends TimelineItem {
-  /** Spielraum für Standbilder; ohne Angabe gilt die feste Dauer. */
-  range?: { min: number; max: number };
-}
-
 export interface BeatPlan {
   /** Eigene Dauer je Element, passend für buildTimeline */
   durations: number[];
@@ -39,8 +31,8 @@ interface State {
  *
  * beats: Schläge in Filmzeit, aufsteigend.
  */
-export function planToBeats(items: BeatItem[], wanted: number[], beats: Beat[]): BeatPlan {
-  const shortest = (it: BeatItem) => it.range?.min ?? it.duration;
+export function planToBeats(items: TimelineItem[], wanted: number[], beats: Beat[]): BeatPlan {
+  const shortest = (it: TimelineItem) => it.range?.min ?? it.duration;
   let states: State[] = [{ t: 0, fade: 0, beat: null, score: 0, prev: null }];
 
   for (let i = 0; i < items.length - 1; i++) {

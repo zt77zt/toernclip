@@ -6,8 +6,9 @@
  * Die Videos werden nie ganz in den Arbeitsspeicher geladen: die ZIP-Datei ist ein Blob aus Teilen,
  * die auf die gespeicherten Blobs verweisen, und beim Laden werden Ausschnitte (slice) der Datei gespeichert.
  */
-import { bayShotsOfToern, listAnchorages, listBayShots, listDays, putAnchorage, putBayShot, putToern, saveDay, updateDay, getToern, type DayFilm, type Toern } from './db';
+import { bayShotsOfToern, getSong, putSong, listAnchorages, listBayShots, listDays, putAnchorage, putBayShot, putToern, saveDay, updateDay, getToern, type DayFilm, type Toern } from './db';
 import { dayEnd, dayStart, nearest, type Anchorage } from '../anchor/anchorage';
+import type { Song } from '../render/daySong';
 import type { BayShot } from '../anchor/bayShots';
 
 const MANIFEST = 'toernclip.json';
@@ -28,6 +29,8 @@ interface Manifest {
   anchorages?: Anchorage[];
   /** Aufnahmen für den Buchtenfilm (Dateien unter buchten/) */
   bayShots?: ManifestShot[];
+  /** Lied des Törns (Datei unter musik/) */
+  song?: Omit<Song, 'file'> & { path: string };
 }
 interface ManifestShot extends Omit<BayShot, 'blob'> {
   file: string;
@@ -114,10 +117,16 @@ export async function exportToern(toern: Toern, onProgress: (f: number) => void)
     file: `buchten/${rest.id}.${rest.kind === 'photo' ? 'jpg' : 'mp4'}`,
     dayDate: days.find((d) => d.id === rest.dayId)?.date,
   }));
+  const song = await getSong(`toern:${toern.id}`).catch(() => null);
+  if (song) {
+    const { file: _s, ...rest } = song;
+    manifest.song = { ...rest, path: `musik/${song.name.replace(/[\\/]/g, '-')}` };
+  }
   const entries: { name: string; data: Blob; mtime: number }[] = [
     { name: MANIFEST, data: new Blob([JSON.stringify(manifest, null, 1)], { type: 'application/json' }), mtime: Date.now() },
     ...days.flatMap((d, i) => (manifest.days[i].file ? [{ name: manifest.days[i].file, data: d.video, mtime: d.createdAt }] : [])),
     ...shots.map((b, i) => ({ name: manifest.bayShots![i].file, data: b.blob, mtime: b.createdAt })),
+    ...(song && manifest.song ? [{ name: manifest.song.path, data: song.file, mtime: song.updatedAt }] : []),
   ];
   const total = entries.reduce((n, e) => n + e.data.size, 0);
   if (total > ZIP32_MAX - 1e7) throw new Error('Der Törn ist größer als 4 GB und kann nicht in einer Datei gesichert werden.');
@@ -271,6 +280,12 @@ export async function importToern(file: File, onProgress: (f: number) => void): 
       const blob = file.slice(e.start, e.start + e.size, ms.kind === 'photo' ? 'image/jpeg' : 'video/mp4');
       await putBayShot({ ...rest, dayId: (dayDate && dayIds.get(dayDate)) || rest.dayId, blob });
     }
+  }
+  // ein schon vorhandenes Lied des Törns bleibt
+  const songEntry = manifest.song && zip.get(manifest.song.path);
+  if (manifest.song && songEntry && !(await getSong(`toern:${toern.id}`))) {
+    const { path: _p, ...rest } = manifest.song;
+    await putSong({ ...rest, key: `toern:${toern.id}`, file: file.slice(songEntry.start, songEntry.start + songEntry.size) });
   }
   return { toern, days: n, merged: Boolean(existing) };
 }

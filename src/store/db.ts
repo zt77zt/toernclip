@@ -10,6 +10,7 @@ import type { CrewMember } from '../render/crewCard';
 import type { Signoff } from '../briefing/signoff';
 import type { Anchorage } from '../anchor/anchorage';
 import type { BayShot } from '../anchor/bayShots';
+import type { Song, SongUse } from '../render/daySong';
 
 /** Gespeicherter Tagesfilm. Das Video liegt als Blob in IndexedDB (auf dem Gerät, nicht im Arbeitsspeicher). */
 export interface DayFilm {
@@ -37,6 +38,8 @@ export interface DayFilm {
   thumb?: string;
   /** Film ausgelagert: Video aus der App gelöscht (liegt nur noch in der Sicherung), alles andere bleibt */
   archived?: boolean;
+  /** Lied, mit dem der Film geschnitten ist, und seine Startstelle */
+  song?: SongUse;
 }
 
 export interface Toern {
@@ -62,7 +65,7 @@ export interface Toern {
 }
 
 const DB_NAME = 'toernclip';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -82,6 +85,8 @@ function db(): Promise<IDBDatabase> {
       if (!d.objectStoreNames.contains('titleImages')) d.createObjectStore('titleImages');
       // Version 4: Aufnahmen für den Buchtenfilm (Fotos verkleinert, Clips ohne Ton)
       if (!d.objectStoreNames.contains('bayShots')) d.createObjectStore('bayShots', { keyPath: 'id' });
+      // Version 5: Lieder mit gefundenen Schlägen, pro Törn oder Tag
+      if (!d.objectStoreNames.contains('songs')) d.createObjectStore('songs', { keyPath: 'key' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -213,9 +218,26 @@ export async function deleteTitleImage(key: string): Promise<void> {
   await tx('titleImages', 'readwrite', (s) => s.delete(key));
 }
 
+/** So viele Tageslieder bleiben gespeichert. Fertige Tagesfilme enthalten ihr Lied, ältere werden hier nicht mehr gebraucht. */
+const MAX_DAY_SONGS = 20;
+
+export async function getSong(key: string): Promise<Song | null> {
+  return (await tx<Song | undefined>('songs', 'readonly', (s) => s.get(key))) ?? null;
+}
+export async function putSong(song: Song): Promise<void> {
+  await tx('songs', 'readwrite', (s) => s.put(song));
+  const days = (await tx<Song[]>('songs', 'readonly', (s) => s.getAll())).filter((x) => x.key.startsWith('day:'));
+  days.sort((a, b) => b.updatedAt - a.updatedAt);
+  for (const old of days.slice(MAX_DAY_SONGS)) await deleteSong(old.key);
+}
+export async function deleteSong(key: string): Promise<void> {
+  await tx('songs', 'readwrite', (s) => s.delete(key));
+}
+
 export async function deleteToern(id: string): Promise<void> {
   for (const d of await listDays(id)) await deleteDay(d.id);
   await deleteTitleImage(`toern:${id}`).catch(() => {});
+  await deleteSong(`toern:${id}`).catch(() => {});
   await tx('toerns', 'readwrite', (s) => s.delete(id));
 }
 

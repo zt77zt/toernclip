@@ -200,6 +200,9 @@ label.btn.disabled { opacity: 0.5; pointer-events: none; }
 .toern-day .num { font-weight: 700; }
 .toern-day .name { color: var(--muted); font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--fg); font-weight: 400; }
+.music-box span { min-width: 0; overflow-wrap: anywhere; }
+.song-wave { display: block; width: 100%; height: 56px; margin-top: 10px; }
+.song-start { width: 100%; height: 40px; accent-color: var(--accent); }
 .check { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-weight: 600; min-height: 48px; }
 .check input { width: 26px; height: 26px; accent-color: var(--accent); flex: none; }
 details.card summary { font-weight: 700; font-size: 1.1rem; cursor: pointer; min-height: 40px; display: flex; align-items: center; }

@@ -13,6 +13,8 @@ export interface Beat {
   t: number;
   /** Betonung 0..1 */
   strength: number;
+  /** Takt-Eins (nur bei klarem Rhythmus) */
+  bar?: boolean;
 }
 
 export interface SongAnalysis {
@@ -49,7 +51,16 @@ export async function analyzeSong(file: Blob): Promise<SongAnalysis> {
     const d = buf.getChannelData(c);
     for (let i = 0; i < d.length; i++) mono[i] += d[i] / buf.numberOfChannels;
   }
-  return analyzeSamples(mono);
+  const worker = new Worker(new URL('./beats.worker.ts', import.meta.url), { type: 'module' });
+  try {
+    return await new Promise<SongAnalysis>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<SongAnalysis>) => resolve(e.data);
+      worker.onerror = () => reject(new Error('Das Lied konnte nicht untersucht werden.'));
+      worker.postMessage(mono, [mono.buffer]);
+    });
+  } finally {
+    worker.terminate();
+  }
 }
 
 /** samples: mono, 22050 Hz */
@@ -84,7 +95,8 @@ export function suggestStart(song: SongAnalysis, filmSec: number): number {
   return best;
 }
 
-function energyBetween(energy: number[], from: number, to: number): number {
+/** mittlere Lautstärke zwischen zwei Stellen im Lied */
+export function energyBetween(energy: number[], from: number, to: number): number {
   const a = Math.max(0, Math.floor(from * 2));
   const b = Math.min(energy.length, Math.max(a + 1, Math.ceil(to * 2)));
   return average(energy.slice(a, b));
@@ -230,7 +242,7 @@ function rate(frames: number[], full: Float32Array, low: Float32Array, energy: n
     const t = ((f + 1) * HOP + WIN / 2) / RATE;
     // Takt-Eins und Steigerungen heben einen hörbaren Schlag an, ersetzen ihn aber nicht
     const lift = Math.max(0, energyBetween(energy, t, t + 2) - energyBetween(energy, t - 2, t));
-    return { t, strength: Math.min(1, raw[i] * (0.75 + (bar[i] ? 0.15 : 0) + Math.min(0.35, lift))) };
+    return { t, strength: Math.min(1, raw[i] * (0.75 + (bar[i] ? 0.15 : 0) + Math.min(0.35, lift))), ...(bar[i] && { bar: true }) };
   });
 }
 

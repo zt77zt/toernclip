@@ -1,10 +1,12 @@
-/** Feste Videoparameter (Projektvorgabe: 9:16, 1080x1920, ohne Ton). */
+/** Feste Videoparameter (Projektvorgabe: 9:16, 1080x1920). */
 export const VIDEO = {
   width: 1080,
   height: 1920,
   fps: 30,
   /** So lange wird ein Foto gezeigt. Clips laufen in voller Länge, eine Obergrenze gibt es nicht. */
   photoSec: 3,
+  /** Mit Lied des Tages: so lange steht ein Foto, je nachdem, wann der betonte Schlag kommt. */
+  photoBeatSec: { min: 3, max: 5 },
   /** Ziel-Bitrate in bit/s. 8 Mbit/s ergibt etwa 1 MB pro Sekunde Video. */
   bitrate: 8_000_000,
   /** Abstand der Keyframes in Sekunden. */

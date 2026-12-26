@@ -18,6 +18,8 @@ export interface TimelineItem {
   kind: 'still' | 'clip';
   /** Eigene Anzeigedauer in Sekunden. */
   duration: number;
+  /** Spielraum für Standbilder, wenn die Schnitte auf ein Lied gelegt werden (von Schnittmitte zu Schnittmitte). */
+  range?: { min: number; max: number };
 }
 
 /**
