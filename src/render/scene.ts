@@ -88,9 +88,11 @@ export class Scene {
     private readonly items: SceneItem[],
     cuts: SceneCut[] = [],
     private readonly ft: FilmText = new FilmText(),
+    /** Dauer je Element, wenn die Schnitte auf den Takt gelegt sind (planToBeats) */
+    durations: number[] | null = null,
   ) {
     this.segs = buildTimeline(
-      items.map(timelineItem),
+      items.map((it, i) => ({ ...timelineItem(it), ...(durations && { duration: durations[i] }) })),
       cuts.map((c) => c.seconds),
     );
     this.transitions = cuts.map((c) => getTransition(c.transition));
