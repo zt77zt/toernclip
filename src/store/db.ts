@@ -65,7 +65,7 @@ export interface Toern {
 }
 
 const DB_NAME = 'toernclip';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -87,8 +87,17 @@ function db(): Promise<IDBDatabase> {
       if (!d.objectStoreNames.contains('bayShots')) d.createObjectStore('bayShots', { keyPath: 'id' });
       // Version 5: Lieder mit gefundenen Schlägen, pro Törn oder Tag
       if (!d.objectStoreNames.contains('songs')) d.createObjectStore('songs', { keyPath: 'key' });
+      // Version 6: Aufnahmen des laufenden Tages, bis „Neuer Tag“
+      if (!d.objectStoreNames.contains('draftFiles')) d.createObjectStore('draftFiles');
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      // eine neuere Version der App in einem anderen Fenster nicht blockieren
+      req.result.onversionchange = () => {
+        req.result.close();
+        dbPromise = null;
+      };
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
   });
   return dbPromise;
@@ -216,6 +225,23 @@ export async function putTitleImage(key: string, blob: Blob): Promise<void> {
 }
 export async function deleteTitleImage(key: string): Promise<void> {
   await tx('titleImages', 'readwrite', (s) => s.delete(key));
+}
+
+/** Aufnahmen des laufenden Tages (siehe store/draft.ts) */
+export async function getDraftFile(key: string): Promise<File | null> {
+  return (await tx<File | undefined>('draftFiles', 'readonly', (s) => s.get(key))) ?? null;
+}
+export async function putDraftFile(key: string, file: File): Promise<void> {
+  await tx('draftFiles', 'readwrite', (s) => s.put(file, key));
+}
+export async function deleteDraftFile(key: string): Promise<void> {
+  await tx('draftFiles', 'readwrite', (s) => s.delete(key));
+}
+export async function clearDraftFiles(): Promise<void> {
+  await tx('draftFiles', 'readwrite', (s) => s.clear());
+}
+export async function draftFileKeys(): Promise<string[]> {
+  return (await tx<IDBValidKey[]>('draftFiles', 'readonly', (s) => s.getAllKeys())).map(String);
 }
 
 /** So viele Tageslieder bleiben gespeichert. Fertige Tagesfilme enthalten ihr Lied, ältere werden hier nicht mehr gebraucht. */

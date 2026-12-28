@@ -1,5 +1,5 @@
 import { analyzeSong } from '../media/beats';
-import { isToernSong, joinBefore, toernStart, type Song, type SongPlan } from '../render/daySong';
+import { isToernSong, joinBefore, type Song, type SongPlan } from '../render/daySong';
 import { deleteSong, getSong, putSong, requestPersistence } from '../store/db';
 
 /** Kürzester Rest des Lieds hinter der Startstelle */
@@ -22,6 +22,9 @@ export interface SongPanelDeps {
 /**
  * Musik: ein Lied für den ganzen Törn, als Ausnahme ein anderes für einen einzelnen Tag. Die Schläge
  * werden einmal beim Wählen gesucht und mit dem Lied auf dem Gerät gespeichert.
+ *
+ * Zwei Stellen in „Heute“: oben eine schmale Zeile zum Wählen und Ändern (meist einmal pro Törn), unten beim
+ * Film der Teil des Lieds, der zu hören ist. Der steht erst fest, wenn die Aufnahmen gewählt sind.
  */
 export class SongPanel {
   private toernSong: Song | null = null;
@@ -31,6 +34,10 @@ export class SongPanel {
   private disabled = false;
   private analyzing = false;
   private message = '';
+  /** Hinweis beim Filmteil (Abspielen geht nicht) */
+  private playError = '';
+  /** Knöpfe zum Ändern aufgeklappt */
+  private open = false;
   /** Tageslied gerade gewählt: wandert mit, wenn sich danach nur das Datum ändert (z. B. durch die GPX-Datei). */
   private fresh = false;
   private plan: SongPlan | null = null;
@@ -44,24 +51,32 @@ export class SongPanel {
   private readonly q: <T extends HTMLElement>(id: string) => T;
 
   constructor(
-    root: HTMLElement,
+    top: HTMLElement,
+    private readonly film: HTMLElement,
     private readonly deps: SongPanelDeps,
   ) {
-    root.innerHTML = `
-      <p id="song-status" class="hint"></p>
-      <div id="song-box" hidden>
-        <div class="music-box"><span id="song-name"></span><button id="song-remove" class="icon-btn" type="button" aria-label="Lied entfernen">✕</button></div>
-        <canvas id="song-wave" class="song-wave" width="640" height="112" aria-hidden="true"></canvas>
-        <p id="song-start-text" class="hint"></p>
-        <input id="song-start" class="song-start" type="range" min="0" step="0.1" aria-label="Start im Lied" />
-        <button id="song-play" class="btn btn-secondary" type="button">▶ Ab hier anhören</button>
-        <button id="song-auto" class="btn btn-secondary" type="button">✨ Startstelle vorschlagen</button>
+    top.innerHTML = `
+      <button id="song-row" class="song-row" type="button" aria-controls="song-more"><span id="song-name"></span><small id="song-scope"></small></button>
+      <div id="song-more">
+        <label class="btn btn-secondary" for="song-toern-input" id="song-toern-pick"></label>
+        <input id="song-toern-input" type="file" accept="audio/*" hidden />
+        <label class="btn btn-secondary" for="song-day-input" id="song-day-pick"></label>
+        <input id="song-day-input" type="file" accept="audio/*" hidden />
+        <button id="song-remove" class="btn btn-secondary" type="button"></button>
       </div>
-      <label class="btn btn-secondary" for="song-toern-input" id="song-toern-pick"></label>
-      <input id="song-toern-input" type="file" accept="audio/*" hidden />
-      <label class="btn btn-secondary" for="song-day-input" id="song-day-pick"></label>
-      <input id="song-day-input" type="file" accept="audio/*" hidden />`;
-    this.q = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
+      <p id="song-status" class="hint"></p>`;
+    film.innerHTML = `
+      <h3>🎵 Filmteil im Lied</h3>
+      <canvas id="song-wave" class="song-wave" width="640" height="112" aria-hidden="true"></canvas>
+      <p id="song-start-text" class="hint"></p>
+      <input id="song-start" class="song-start" type="range" min="0" step="0.1" aria-label="Start im Lied" />
+      <button id="song-play" class="btn btn-secondary" type="button"></button>
+      <button id="song-auto" class="btn btn-secondary" type="button">✨ Startstelle vorschlagen</button>`;
+    this.q = <T extends HTMLElement>(id: string) => (top.querySelector<T>(`#${id}`) ?? film.querySelector<T>(`#${id}`))!;
+    this.q('song-row').addEventListener('click', () => {
+      this.open = !this.open;
+      this.render();
+    });
     for (const scope of ['toern', 'day'] as const) {
       const input = this.q<HTMLInputElement>(`song-${scope}-input`);
       input.addEventListener('change', () => {
@@ -150,9 +165,10 @@ export class SongPanel {
     this.changed();
   }
 
-  /** Startstelle und Filmlänge aus dem aktuellen Schnittplan anzeigen. */
+  /** Filmteil aus dem aktuellen Schnittplan anzeigen; null = noch keine Aufnahmen, der Teil steht nicht fest. */
   showPlan(plan: SongPlan | null): void {
     this.plan = plan;
+    if (!plan) this.stop();
     this.renderStart();
   }
 
@@ -161,6 +177,7 @@ export class SongPanel {
     if ((s?.id ?? '') !== this.audioSong) {
       this.stop();
       this.audioSong = s?.id ?? '';
+      this.playError = '';
       if (this.audioUrl) URL.revokeObjectURL(this.audioUrl);
       this.audioUrl = s ? URL.createObjectURL(s.file) : '';
       if (s) this.audio.src = this.audioUrl;
@@ -174,6 +191,7 @@ export class SongPanel {
     if (this.analyzing) return;
     this.stop();
     this.analyzing = true;
+    this.open = false;
     this.message = 'Das Lied wird untersucht …';
     this.changed();
     try {
@@ -205,6 +223,7 @@ export class SongPanel {
       this.daySong = null;
       this.fresh = false;
     } else this.toernSong = null;
+    this.open = false;
     this.message = '';
     this.changed();
     await deleteSong(s.key).catch(() => {});
@@ -244,22 +263,15 @@ export class SongPanel {
     return best;
   }
 
-  private startSec(): number {
-    const s = this.current();
-    if (!s) return 0;
-    // ohne Aufnahmen gibt es noch keinen Schnittplan
-    if (this.plan) return this.plan.start;
-    return isToernSong(s) ? (this.deps.continues(s)?.at ?? s.start ?? toernStart(s.analysis)) : (s.start ?? 0);
-  }
-
   private togglePlay(): void {
     if (!this.audio.paused) {
       this.stop();
       return;
     }
-    this.audio.currentTime = this.startSec();
+    if (!this.plan) return;
+    this.audio.currentTime = this.plan.start;
     void this.audio.play().catch(() => {
-      this.message = 'Das Lied lässt sich hier nicht abspielen.';
+      this.playError = 'Das Lied lässt sich hier nicht abspielen.';
       this.render();
     });
   }
@@ -282,36 +294,39 @@ export class SongPanel {
     for (const id of ['song-toern-input', 'song-day-input', 'song-start', 'song-play', 'song-auto', 'song-remove']) {
       this.q<HTMLInputElement | HTMLButtonElement>(id).disabled = off;
     }
-    this.q('song-box').hidden = !s;
-    text('song-name', s ? `🎵 ${s.name} · ${isToernSong(s) ? 'für den ganzen Törn' : 'nur heute'}` : '');
-    this.q('song-remove').setAttribute('aria-label', s === this.daySong && this.toernSong ? 'Tageslied entfernen, wieder das Lied des Törns nehmen' : 'Lied entfernen');
+    this.q('song-row').hidden = !s;
+    this.q('song-row').setAttribute('aria-expanded', String(this.open));
+    // ohne Lied steht hier nur der Knopf zum Wählen
+    this.q('song-more').hidden = !!s && !this.open;
+    text('song-name', s ? `♪ ${s.name.replace(/\.[a-z0-9]{2,5}$/i, '')}` : '');
+    text('song-scope', s ? `${!isToernSong(s) ? 'nur heute' : this.deps.continues(s) ? 'läuft weiter' : 'für den Törn'} ${this.open ? '▴' : '▾'}` : '');
+    this.q('song-remove').hidden = !s;
+    text('song-remove', s === this.daySong && this.toernSong ? '✕ Wieder das Lied des Törns nehmen' : '✕ Lied entfernen');
     text('song-play', this.audio.paused ? '▶ Ab hier anhören' : '⏹ Anhalten');
-    text(
-      'song-status',
-      this.message ||
-        (!s
-          ? 'Optional: ein Lied für alle Tage. Die Bildwechsel kommen auf den betonten Schlägen, Fotos stehen 3 bis 5 s. Ohne Lied bleibt der Film stumm.'
-          : s.analysis.rhythmic
-            ? `Rhythmus gefunden: ${Math.round(s.analysis.bpm)} Schläge pro Minute.`
-            : 'Kein klarer Rhythmus gefunden. Die Bildwechsel kommen an den kräftigeren Stellen.'),
-    );
+    text('song-status', this.message);
+    this.q('song-status').hidden = !this.message;
     this.renderStart();
   }
 
   private renderStart(): void {
     const s = this.current();
-    if (!s) return;
-    const start = this.startSec();
-    const film = this.plan?.filmSec ?? 0;
+    this.film.hidden = !s || !this.plan;
+    if (!s || !this.plan) return;
+    const start = this.plan.start;
+    const film = this.plan.filmSec;
     const follows = isToernSong(s) ? this.deps.continues(s) : null;
     const range = this.q<HTMLInputElement>('song-start');
     range.hidden = !!follows;
     range.max = String(Math.max(0, s.analysis.duration - MIN_REST_SEC));
     range.value = String(start);
     this.q('song-auto').hidden = !!follows || s.start === null;
-    this.q('song-start-text').textContent = follows
+    const where = follows
       ? `Geht bei ${clock(start)} weiter, wo der Film vom ${follows.label} aufhört.`
-      : `Start im Lied: ${clock(start)} von ${clock(s.analysis.duration)}${s.start === null ? ' (Vorschlag)' : ''}`;
+      : `Start im Lied: ${clock(start)} von ${clock(s.analysis.duration)}${s.start === null ? ' (Vorschlag)' : ''}.`;
+    const beat = s.analysis.rhythmic
+      ? `Die Bildwechsel kommen im Takt (${Math.round(s.analysis.bpm)} Schläge pro Minute).`
+      : 'Kein klarer Rhythmus gefunden, die Bildwechsel kommen an den kräftigeren Stellen.';
+    this.q('song-start-text').textContent = this.playError || `${where} ${beat}`;
     this.drawWave(s, start, film);
   }
 

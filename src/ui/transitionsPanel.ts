@@ -21,6 +21,8 @@ export class TransitionsPanel {
     private readonly rerollBtn: HTMLButtonElement,
     private readonly list: HTMLOListElement,
     private readonly onChange: () => void,
+    /** Eingeklappter Bereich mit der Schnitt-Liste und sein Titel */
+    private readonly fold: { box: HTMLDetailsElement; title: HTMLElement },
   ) {
     rerollBtn.addEventListener('click', () => {
       this.update(reroll(this.plan));
@@ -73,6 +75,8 @@ export class TransitionsPanel {
     });
     this.notes = picks.map((p) => p.why);
     this.update({ ...this.plan, cuts });
+    // Begründungen der KI gleich zeigen
+    this.fold.box.open = true;
   }
 
   /** Name des eingestellten Stils, z. B. „Maritim“. */
@@ -124,6 +128,9 @@ export class TransitionsPanel {
   }
 
   private renderCuts(): void {
+    const manual = this.sceneCuts().filter((_, i) => this.plan.cuts[i].manual).length;
+    this.fold.box.hidden = !this.labels.length;
+    this.fold.title.textContent = `Einzelne Übergänge ändern (${manual ? `${manual} von ${this.labels.length} festgelegt` : this.labels.length})`;
     this.list.replaceChildren(
       ...this.labels.map((label, i) => {
         const cut = this.plan.cuts[i];

@@ -12,6 +12,8 @@ export class RoutePanel {
   constructor(
     private readonly els: {
       input: HTMLInputElement;
+      /** großer Knopf „GPX-Datei laden“, nur ohne Route sichtbar */
+      pick: HTMLElement;
       box: HTMLElement;
       preview: HTMLCanvasElement;
       summary: HTMLElement;
@@ -119,6 +121,7 @@ export class RoutePanel {
     const { box, summary, daySelect, dateBtn, preview } = this.els;
     const r = this.route;
     box.hidden = !r;
+    this.els.pick.hidden = !!r;
     if (!r) return;
 
     const parts = [formatNm(r.distanceNm)];
