@@ -24,14 +24,14 @@ import { gpxSpan, manualMeta, MAP_PHOTOS_KEY, mapPhotosOn, metaHm, photoPlaceRea
 import { nearestPlace } from './route/places';
 import { formatNm, mergeRoutes, type RouteData } from './route/gpx';
 import { contactLine, listLines, loadSkipper, saveSkipper, type SkipperSettings } from './skipper';
-import { archiveToernVideos, deleteBayShotsOfDay, listDays, listToerns, putBayShot, requestPersistence, saveDay, updateDay, type DayFilm } from './store/db';
+import { archiveToernVideos, deleteBayShotsOfDay, listDays, listToerns, putBayShot, deleteDraftFile, putDraftFile, requestPersistence, saveDay, updateDay, type DayFilm } from './store/db';
 import { makeBayShot, type BayRole } from './anchor/bayShots';
 import { ToernPanel } from './ui/toernPanel';
 import { SignaturePad } from './ui/signaturePad';
 import { CertPanel } from './ui/certPanel';
 import { CrewPanel } from './ui/crewPanel';
 import { CrewListPanel } from './ui/crewListPanel';
-import { hasWeather, SKIES, dirLabel, type Weather, type WxSample } from './weather';
+import { hasWeather, SKIES, dirLabel, pressureText, type Weather, type WxSample } from './weather';
 import { fetchDayWeather, WeatherFetchError } from './weatherFetch';
 import { initNav, placeResult, setDayInfo } from './ui/nav';
 import { LogbookPanel, LogPanel } from './ui/logPanel';
@@ -45,6 +45,9 @@ import { fitMusic } from './media/music';
 import type { SongAnalysis } from './media/beats';
 import { toernSound } from './media/toernSound';
 import { continueAfter, isToernSong, planSong, TOERN_FADE, type Song, type SongPlan, type SongUse } from './render/daySong';
+import { clipTakenMs, timeFromName } from './media/takenTime';
+import { clearDraft, loadDraft, pruneDraft, saveDraft, type DraftItem } from './store/draft';
+import { dragSort } from './ui/dragSort';
 import { SongPanel } from './ui/songPanel';
 import { preloadLogos } from './brand/logo';
 import { StoryPanel } from './ui/storyPanel';
@@ -62,6 +65,12 @@ registerSW({ immediate: true });
 
 interface Item {
   id: number;
+  /** Schlüssel, unter dem sich die App die Aufnahme bis „Neuer Tag“ merkt */
+  key: string;
+  /** Details in der Liste aufgeklappt */
+  open?: boolean;
+  /** Nur Clips: Aufnahmezeit (ms), null = steht nicht in der Datei */
+  takenMs?: number | null;
   file: File;
   kind: 'photo' | 'clip';
   /** Vorschaubild; bei Clips erst nach dem Einlesen vorhanden. */
@@ -77,7 +86,7 @@ interface Item {
   landscape?: boolean;
   /** Nur Fotos: Aufnahmezeit und GPS aus EXIF (undefined = noch nicht gelesen) */
   meta?: PhotoMeta | null;
-  /** Aus der Galerie geteilt: Schlüssel im Eingangskorb (bleibt bis Entfernen oder „Neuer Tag“) */
+  /** Aus der Galerie geteilt: Schlüssel im Eingangskorb (dort nur, bis sich die App die Datei selbst gemerkt hat) */
   shareKey?: string;
   /** Nur Fotos: von Hand gesetzte Uhrzeit „HH:MM“ für die Karte (statt der Aufnahmezeit) */
   mapTime?: string;
@@ -145,7 +154,7 @@ function trimEditor(it: Item): HTMLElement {
     reset.hidden = !it.trim;
     if (moved && video.readyState >= 1) video.currentTime = moved === 'a' ? s : Math.max(0, e - 0.05);
     const num = box.closest('li')?.querySelector('.num');
-    if (num) num.textContent = num.textContent!.replace(/Clip .*$/, clipLabel(it));
+    if (num) num.textContent = num.textContent!.replace(/Clip .*?(?= · |$)/, clipLabel(it));
   };
   a.r.oninput = () => update('a');
   b.r.oninput = () => update('b');
@@ -234,6 +243,15 @@ let wxBusy = false;
 /** Route des Tages; wird nach dem Anlegen des Routen-Panels gesetzt. */
 let wxRoute: () => RouteData | null = () => null;
 
+/** Eingetragenes Wetter in der eingeklappten Zeile, damit man es ohne Aufklappen sieht. */
+function updateWxSum(): void {
+  const w = readWeather();
+  const sky = SKIES.find((k) => k.id === w.sky);
+  $('wx-sum').textContent = [[w.bft === null ? '' : `${w.bft} Bft`, w.dir && dirLabel(w.dir, 'de')].filter(Boolean).join(' '), sky ? `${sky.emoji} ${sky.de}` : '', pressureText(w)]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** Knopf, Hinweis und Liste der Messpunkte auf den Stand bringen. */
 function updateWxUi(msg?: string): void {
   const route = wxRoute();
@@ -241,10 +259,11 @@ function updateWxUi(msg?: string): void {
   wxEls.btn.disabled = wxBusy || !timed;
   if (msg !== undefined) wxEls.status.textContent = msg;
   else if (wxBusy) wxEls.status.textContent = 'Wetter wird bei Open-Meteo geholt …';
-  else if (!route) wxEls.status.textContent = 'Braucht Netz und die GPX-Datei des Tages (weiter unten laden). Gesendet werden nur Datum und ungefähre Positionen.';
+  else if (!route) wxEls.status.textContent = 'Braucht Netz und die GPX-Datei des Tages (ganz oben laden). Gesendet werden nur Datum und ungefähre Positionen.';
   else if (!timed) wxEls.status.textContent = 'Diese Route hat keine Uhrzeiten. Bitte die GPX-Datei neu laden.';
   else if (wxSamples.length) wxEls.status.textContent = 'Wetterdaten: Open-Meteo.com. Werte oben kannst du jederzeit von Hand ändern.';
   else wxEls.status.textContent = 'Holt Wind, Böen, Luftdruck und Wetter für Abfahrt, unterwegs und Ankunft (braucht Netz).';
+  updateWxSum();
   wxEls.list.hidden = !wxSamples.length;
   wxEls.list.replaceChildren(
     ...wxSamples.map((x) => {
@@ -384,9 +403,10 @@ const transitions = new TransitionsPanel(
   $<HTMLButtonElement>('reroll-btn'),
   $<HTMLOListElement>('cut-list'),
   () => updateSummary(),
+  { box: $<HTMLDetailsElement>('cut-box'), title: $('cut-title') },
 );
 
-const songPanel = new SongPanel($('song-panel'), {
+const songPanel = new SongPanel($('song-top'), $('song-film'), {
   onChange: () => {
     updateSummary();
     const s = songPanel.toern();
@@ -408,6 +428,7 @@ function continueFrom(song: Song): { label: string; at: number } | null {
 const routePanel = new RoutePanel(
   {
     input: $<HTMLInputElement>('gpx-input'),
+    pick: $('gpx-pick'),
     box: $('gpx-box'),
     preview: $<HTMLCanvasElement>('gpx-preview'),
     summary: $('gpx-summary'),
@@ -479,6 +500,12 @@ toernPanel.setThanks(skipper.thanksInToernFilm);
 void toernPanel.refresh();
 
 let items: Item[] = [];
+/** Erst nach dem Laden der gemerkten Aufnahmen speichern, sonst würde die leere Liste sie überschreiben. */
+let draftReady = false;
+/** Liste nicht neu aufbauen, solange eine Aufnahme mit dem Finger verschoben wird. */
+let dragging = false;
+/** Reihenfolge vor „Nach Uhrzeit sortieren“, bis sich die Liste das nächste Mal ändert */
+let beforeSort: Item[] | null = null;
 let nextId = 1;
 let busy = false;
 let aiPanel: AiPanel | null = null;
@@ -546,6 +573,7 @@ for (const el of [...Object.values(dayFields), ...Object.values(weatherFields)])
   el.addEventListener('input', () => {
     localStorage.setItem(DAY_KEY, JSON.stringify(readDay()));
     updateSummary();
+    updateWxSum();
   });
 }
 // Übergänge des Tages laden (nach Wechsel des Datums die gespeicherte Auswahl dieses Tages)
@@ -570,29 +598,80 @@ fileInput.addEventListener('change', () => {
 
 function addFiles(files: File[], shareKeys?: string[]): void {
   const room = MAX_ITEMS - items.length;
-  if (files.length > room) showError(`Höchstens ${MAX_ITEMS} Fotos. ${files.length - room} wurden nicht übernommen.`);
+  if (files.length > room) showError(`Höchstens ${MAX_ITEMS} Aufnahmen. ${files.length - room} wurden nicht übernommen.`);
   else hideError();
-  for (const [k, file] of files.slice(0, room).entries()) {
-    const shareKey = shareKeys?.[k];
-    if (isVideoFile(file)) {
-      const it: Item = { id: nextId++, file, kind: 'clip', thumbUrl: '', state: 'loading', caption: '', shareKey };
-      items.push(it);
-      void loadClipInfo(it);
-    } else {
-      const it: Item = { id: nextId++, file, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready', caption: '', shareKey };
-      items.push(it);
-      void readPhotoMeta(file).then((m) => {
-        it.meta = m;
-        renderList();
-      });
+  const added = files.slice(0, room).map((file, k) => newItem(file, { key: crypto.randomUUID(), caption: '', shareKey: shareKeys?.[k] }));
+  items.push(...added);
+  beforeSort = null;
+  renderList();
+  void keepFiles(added);
+}
+
+/** Aufnahme für die Liste, neu gewählt oder vom letzten Mal gemerkt. */
+function newItem(file: File, draft: DraftItem): Item {
+  const base = { ...draft, id: nextId++, file };
+  if (isVideoFile(file)) {
+    const it: Item = { ...base, kind: 'clip', thumbUrl: '', state: 'loading' };
+    void loadClipInfo(it);
+    return it;
+  }
+  const it: Item = { ...base, kind: 'photo', thumbUrl: URL.createObjectURL(file), state: 'ready' };
+  void readPhotoMeta(file).then((m) => {
+    it.meta = m;
+    renderList();
+  });
+  return it;
+}
+
+/** Dateien auf dem Gerät ablegen, damit sie ein Neuladen der App überstehen. Nacheinander, Clips sind groß. */
+async function keepFiles(added: Item[]): Promise<void> {
+  if (!added.length) return;
+  await requestPersistence();
+  let failed = 0;
+  for (const it of added) {
+    if (!items.includes(it)) continue;
+    try {
+      await putDraftFile(it.key, it.file);
+      // währenddessen entfernt oder „Neuer Tag“
+      if (!items.includes(it)) await deleteDraftFile(it.key);
+      else if (it.shareKey) await dropFromInbox(it.shareKey);
+    } catch (err) {
+      console.warn('Aufnahme nicht gemerkt:', err);
+      failed++;
     }
   }
+  if (failed) showDraftNote(`${failed === 1 ? 'Eine Aufnahme konnte' : `${failed} Aufnahmen konnten`} nicht dauerhaft gemerkt werden (Speicher voll?). Der Film geht trotzdem, nur nach einem Neuladen der App müsstest du sie noch einmal wählen.`);
+}
+
+function showDraftNote(text: string): void {
+  $('draft-note').textContent = text;
+  $('draft-note').hidden = !text;
+}
+
+/** Reihenfolge, Texte und Einstellungen der Aufnahmen merken. */
+function rememberItems(): void {
+  if (!draftReady) return;
+  saveDraft(items.map(({ key, caption, fit, mapTime, trim, bay, shareKey }) => ({ key, caption, fit, mapTime, trim, bay, shareKey })));
+}
+
+/** Beim Start: Aufnahmen vom letzten Mal zurückholen. */
+async function restoreItems(): Promise<void> {
+  try {
+    const { items: kept, missing } = await loadDraft();
+    items = [...kept.map(({ draft, file }) => newItem(file, draft)), ...items];
+    if (missing) showDraftNote(`${missing === 1 ? 'Eine Aufnahme war' : `${missing} Aufnahmen waren`} beim Schließen der App noch nicht fertig gespeichert. Bitte noch einmal hinzufügen.`);
+  } catch (err) {
+    console.warn('Gemerkte Aufnahmen nicht lesbar:', err);
+  }
+  draftReady = true;
   renderList();
+  void pruneDraft().catch((err) => console.warn('Aufräumen nicht möglich:', err));
 }
 
 async function loadClipInfo(it: Item): Promise<void> {
   try {
-    const info = await probeClip(it.file);
+    const [info, taken] = await Promise.all([probeClip(it.file), clipTakenMs(it.file)]);
+    it.takenMs = taken;
     it.duration = info.duration;
     it.thumbUrl = info.thumbUrl;
     it.landscape = info.width / info.height > FILL_MAX_ASPECT;
@@ -652,124 +731,161 @@ function bayToggle(it: Item): HTMLElement {
   return box;
 }
 
+/** Uhrzeit fehlt für die Karte (nur bei Fotos mit geladener Route) */
+function placeWarning(it: Item): string {
+  const route = routePanel.getRoute();
+  if (it.kind !== 'photo' || !route || !mapPhotosOn() || photoPlaceOf(it)) return '';
+  return it.mapTime ? photoPlaceReason(route, manualMeta(route, it.mapTime), it.file, true) : photoPlaceReason(route, it.meta, it.file);
+}
+
+/** Kurze Zeile unter dem Titel eines Eintrags: Fehler, Bildunterschrift oder Dateiname */
+function setItemLine(li: HTMLElement, it: Item): void {
+  const name = li.querySelector<HTMLElement>('.name')!;
+  const caption = it.caption.trim();
+  name.textContent = it.state === 'error' ? (it.error ?? 'Fehler') : caption ? `„${caption}“` : it.file.name;
+  name.classList.toggle('error', it.state === 'error');
+}
+
+/** Eine Zeile pro Aufnahme, alles Weitere erst nach dem Antippen. */
 function renderList(): void {
+  if (dragging) return;
   list.replaceChildren(
     ...items.map((it, i) => {
       const li = document.createElement('li');
-      li.className = 'photo-item';
+      li.className = 'photo-item' + (it.open ? ' open' : '');
       li.innerHTML = `
-        <img alt="" loading="lazy" />
-        <div class="meta"><div class="num"></div><div class="name"></div></div>
-        <div class="tools">
-          <button class="icon-btn" data-act="up" aria-label="Nach oben">▲</button>
-          <button class="icon-btn" data-act="down" aria-label="Nach unten">▼</button>
-          <button class="icon-btn" data-act="del" aria-label="Entfernen">✕</button>
-        </div>
-        <input class="caption" type="text" maxlength="120" enterkeyhint="done" placeholder="Bildunterschrift (optional)" />`;
-      if (it.kind === 'clip' && it.landscape) {
-        const sel = document.createElement('select');
-        sel.className = 'clip-fit';
-        sel.setAttribute('aria-label', 'Querformat-Clip im Hochformat');
-        for (const f of CLIP_FITS) sel.add(new Option(f.label, f.id));
-        sel.value = it.fit ?? defaultClipFit();
-        sel.disabled = busy;
-        sel.onchange = () => {
-          it.fit = sel.value as ClipFit;
-          localStorage.setItem(CLIP_FIT_KEY, it.fit);
-        };
-        li.append(sel);
-      }
-      if (it.kind === 'clip' && it.state === 'ready' && (it.duration ?? 0) > 1.5) {
-        const tb = document.createElement('button');
-        tb.type = 'button';
-        tb.className = 'trim-btn';
-        tb.textContent = it.trimOpen ? '✂️ Fertig' : it.trim ? '✂️ Gekürzt – ändern' : '✂️ Kürzen (optional)';
-        tb.disabled = busy;
-        tb.onclick = () => {
-          it.trimOpen = !it.trimOpen;
-          renderList();
-        };
-        li.append(tb);
-        if (it.trimOpen && !busy) li.append(trimEditor(it));
-      }
-      if (it.state === 'ready') li.append(bayToggle(it));
-      const cap = li.querySelector<HTMLInputElement>('.caption')!;
-      cap.value = it.caption;
-      cap.disabled = busy;
-      cap.oninput = () => (it.caption = cap.value);
+        <button class="grip" type="button" aria-label="Mit dem Finger verschieben">⠿</button>
+        <button class="row" type="button" aria-expanded="${!!it.open}">
+          <img alt="" loading="lazy" />
+          <span class="meta"><span class="num"></span><span class="name"></span><span class="flag" hidden></span></span>
+          <span class="chev" aria-hidden="true">${it.open ? '▴' : '▾'}</span>
+        </button>`;
       const img = li.querySelector('img')!;
       if (it.thumbUrl) img.src = it.thumbUrl;
-      li.querySelector('.num')!.textContent =
-        it.kind === 'photo'
-          ? `${i + 1} · Foto${photoPlaceOf(it) ? ' · 📍 Karte' : ''}`
-          : `${i + 1} · ${clipLabel(it)}`;
-      const name = li.querySelector<HTMLElement>('.name')!;
-      name.textContent = it.state === 'error' ? (it.error ?? 'Fehler') : it.file.name;
-      if (it.state === 'error') name.classList.add('error');
-      const route = routePanel.getRoute();
-      if (it.kind === 'photo' && route && mapPhotosOn()) {
-        // Uhrzeit für die Karte: aus dem Foto oder von Hand (überschreibt die Aufnahmezeit)
-        if (route.tSec?.length && it.meta !== undefined) {
-          const row = document.createElement('label');
-          row.className = 'map-time';
-          const span = document.createElement('span');
-          span.textContent = it.mapTime ? '🕒 Auf der Karte um (von Hand)' : '🕒 Auf der Karte um';
-          const inp = document.createElement('input');
-          inp.type = 'time';
-          // Aufnahmezeit nur vorbelegen, wenn sie zur GPX passt (sonst leer, damit jede Eingabe zählt)
-          const exifFits = !!placePhoto(route, it.meta);
-          inp.value = it.mapTime ?? (exifFits ? metaHm(it.meta) : '');
-          inp.disabled = busy;
-          const gs = gpxSpan(route);
-          if (gs) {
-            inp.min = gs.from;
-            inp.max = gs.to;
-          }
-          inp.onchange = () => {
-            const v = inp.value;
-            it.mapTime = v && !(exifFits && v === metaHm(it.meta)) ? v : undefined;
-            renderList();
-          };
-          row.append(span, inp);
-          if (it.mapTime && exifFits) {
-            const back = document.createElement('button');
-            back.type = 'button';
-            back.className = 'icon-btn small-icon';
-            back.setAttribute('aria-label', 'Aufnahmezeit nehmen');
-            back.textContent = '↺';
-            back.onclick = (e) => {
-              e.preventDefault();
-              it.mapTime = undefined;
-              renderList();
-            };
-            row.append(back);
-          }
-          li.append(row);
-        }
-        if (!photoPlaceOf(it)) {
-          const why = it.mapTime
-            ? photoPlaceReason(route, manualMeta(route, it.mapTime), it.file, true)
-            : photoPlaceReason(route, it.meta, it.file);
-          if (why) {
-            const w = document.createElement('div');
-            w.className = 'why';
-            w.textContent = why;
-            li.append(w);
-          }
-        }
-      }
-      const [up, down, del] = li.querySelectorAll<HTMLButtonElement>('button');
-      up.disabled = i === 0 || busy;
-      down.disabled = i === items.length - 1 || busy;
-      del.disabled = busy;
-      up.onclick = () => move(i, -1);
-      down.onclick = () => move(i, 1);
-      del.onclick = () => remove(i);
+      const marks = [photoPlaceOf(it) ? '📍' : '', it.bay ? '⚓' : ''].filter(Boolean).join(' ');
+      li.querySelector('.num')!.textContent = `${i + 1} · ${it.kind === 'photo' ? 'Foto' : clipLabel(it)}${marks ? ` · ${marks}` : ''}`;
+      setItemLine(li, it);
+      const why = placeWarning(it);
+      const flag = li.querySelector<HTMLElement>('.flag')!;
+      flag.hidden = !why;
+      flag.textContent = '🕒 nicht auf der Karte';
+      li.querySelector<HTMLButtonElement>('.grip')!.disabled = busy || items.length < 2;
+      li.querySelector<HTMLButtonElement>('.row')!.onclick = () => {
+        it.open = !it.open;
+        renderList();
+      };
+      if (it.open) li.append(itemDetails(it, i, li, why));
       return li;
     }),
   );
   updateMapPhotosHint();
   updateSummary();
+}
+
+/** Aufgeklappter Teil eines Eintrags */
+function itemDetails(it: Item, i: number, row: HTMLElement, why: string): HTMLElement {
+  const li = document.createElement('div');
+  li.className = 'item-more';
+  li.innerHTML = `
+    <input class="caption" type="text" maxlength="120" enterkeyhint="done" placeholder="Bildunterschrift (optional)" />`;
+  if (it.kind === 'clip' && it.landscape) {
+    const sel = document.createElement('select');
+    sel.className = 'clip-fit';
+    sel.setAttribute('aria-label', 'Querformat-Clip im Hochformat');
+    for (const f of CLIP_FITS) sel.add(new Option(f.label, f.id));
+    sel.value = it.fit ?? defaultClipFit();
+    sel.disabled = busy;
+    sel.onchange = () => {
+      it.fit = sel.value as ClipFit;
+      localStorage.setItem(CLIP_FIT_KEY, it.fit);
+      rememberItems();
+    };
+    li.append(sel);
+  }
+  if (it.kind === 'clip' && it.state === 'ready' && (it.duration ?? 0) > 1.5) {
+    const tb = document.createElement('button');
+    tb.type = 'button';
+    tb.className = 'trim-btn';
+    tb.textContent = it.trimOpen ? '✂️ Fertig' : it.trim ? '✂️ Gekürzt – ändern' : '✂️ Kürzen (optional)';
+    tb.disabled = busy;
+    tb.onclick = () => {
+      it.trimOpen = !it.trimOpen;
+      renderList();
+    };
+    li.append(tb);
+    if (it.trimOpen && !busy) li.append(trimEditor(it));
+  }
+  if (it.state === 'ready') li.append(bayToggle(it));
+  const cap = li.querySelector<HTMLInputElement>('.caption')!;
+  cap.value = it.caption;
+  cap.disabled = busy;
+  cap.oninput = () => {
+    it.caption = cap.value;
+    setItemLine(row, it);
+    rememberItems();
+  };
+  const route = routePanel.getRoute();
+  if (it.kind === 'photo' && route && mapPhotosOn()) {
+    // Uhrzeit für die Karte: aus dem Foto oder von Hand (überschreibt die Aufnahmezeit)
+    if (route.tSec?.length && it.meta !== undefined) {
+      const row = document.createElement('label');
+      row.className = 'map-time';
+      const span = document.createElement('span');
+      span.textContent = it.mapTime ? '🕒 Auf der Karte um (von Hand)' : '🕒 Auf der Karte um';
+      const inp = document.createElement('input');
+      inp.type = 'time';
+      // Aufnahmezeit nur vorbelegen, wenn sie zur GPX passt (sonst leer, damit jede Eingabe zählt)
+      const exifFits = !!placePhoto(route, it.meta);
+      inp.value = it.mapTime ?? (exifFits ? metaHm(it.meta) : '');
+      inp.disabled = busy;
+      const gs = gpxSpan(route);
+      if (gs) {
+        inp.min = gs.from;
+        inp.max = gs.to;
+      }
+      inp.onchange = () => {
+        const v = inp.value;
+        it.mapTime = v && !(exifFits && v === metaHm(it.meta)) ? v : undefined;
+        renderList();
+      };
+      row.append(span, inp);
+      if (it.mapTime && exifFits) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'icon-btn small-icon';
+        back.setAttribute('aria-label', 'Aufnahmezeit nehmen');
+        back.textContent = '↺';
+        back.onclick = (e) => {
+          e.preventDefault();
+          it.mapTime = undefined;
+          renderList();
+        };
+        row.append(back);
+      }
+      li.append(row);
+    }
+    if (why) {
+      const w = document.createElement('div');
+      w.className = 'why';
+      w.textContent = why;
+      li.append(w);
+    }
+  }
+  const tools = document.createElement('div');
+  tools.className = 'tools';
+  tools.innerHTML = `
+    <button class="icon-btn" type="button" aria-label="Nach oben">▲</button>
+    <button class="icon-btn" type="button" aria-label="Nach unten">▼</button>
+    <button class="btn btn-secondary small" type="button">✕ Entfernen</button>`;
+  li.append(tools);
+  const [up, down, del] = tools.querySelectorAll<HTMLButtonElement>('button');
+  up.disabled = i === 0 || busy;
+  down.disabled = i === items.length - 1 || busy;
+  del.disabled = busy;
+  up.onclick = () => move(i, i - 1);
+  down.onclick = () => move(i, i + 1);
+  del.onclick = () => remove(i);
+  return li;
 }
 
 function updateMapPhotosHint(): void {
@@ -841,9 +957,12 @@ function updateSummary(): void {
   countHint.textContent =
     n === 0
       ? 'Noch nichts gewählt. Empfohlen: 3 bis 10 Fotos oder Clips.'
-      : `${n} von ${MAX_ITEMS}. Reihenfolge mit ▲ ▼ ändern.`;
+      : `${n} von ${MAX_ITEMS}. Antippen für Text und mehr, am Griff ⠿ ziehen zum Verschieben.`;
+  updateSort();
+  rememberItems();
   renderBtn.disabled = n === 0 || busy || loading || broken || songPanel.pending;
-  songPanel.showPlan(null);
+  /** Filmteil im Lied, steht erst mit den Aufnahmen fest */
+  let filmPart: SongPlan | null = null;
   if (n === 0) {
     lengthHint.textContent = `Fotos je ${VIDEO.photoSec} s, Clips in voller Länge. Hochformat 1080 × 1920, ohne Ton.`;
   } else if (loading) {
@@ -853,7 +972,7 @@ function updateSummary(): void {
   } else {
     const timeline = plannedTimeline();
     const plan = songPlan(timeline);
-    songPanel.showPlan(plan);
+    filmPart = plan;
     const total = totalSeconds(
       plan
         ? buildTimeline(timeline.map((it, i) => ({ ...it, duration: plan.durations[i] })), plan.cutSeconds)
@@ -862,22 +981,67 @@ function updateSummary(): void {
     const photos = plan ? `Fotos ${VIDEO.photoBeatSec.min} bis ${VIDEO.photoBeatSec.max} s im Takt` : `Fotos je ${VIDEO.photoSec} s`;
     lengthHint.textContent = `Länge: ${fmtDuration(total)} min (Titel, Route, ${photos}, Clips voll, Schlussbild). Hochformat 1080 × 1920, ${plan ? 'mit Lied' : 'ohne Ton'}.`;
   }
+  songPanel.showPlan(filmPart);
 }
 
-function move(i: number, d: number): void {
-  const j = i + d;
-  if (j < 0 || j >= items.length) return;
-  [items[i], items[j]] = [items[j], items[i]];
+function move(from: number, to: number): void {
+  if (to < 0 || to >= items.length || from === to) return;
+  items.splice(to, 0, ...items.splice(from, 1));
+  beforeSort = null;
   renderList();
 }
 
 function remove(i: number): void {
-  if (items[i].kind === 'photo') URL.revokeObjectURL(items[i].thumbUrl);
-  if (items[i].videoUrl) URL.revokeObjectURL(items[i].videoUrl!);
-  const key = items[i].shareKey;
-  if (key) void dropFromInbox(key);
+  const it = items[i];
+  if (it.kind === 'photo') URL.revokeObjectURL(it.thumbUrl);
+  if (it.videoUrl) URL.revokeObjectURL(it.videoUrl);
+  if (it.shareKey) void dropFromInbox(it.shareKey);
+  void deleteDraftFile(it.key).catch(() => {});
   items.splice(i, 1);
+  beforeSort = null;
   renderList();
+}
+
+dragSort(list, '.grip', move, (on) => {
+  dragging = on;
+  if (!on) renderList();
+});
+
+// ---- Nach Uhrzeit sortieren ----
+/** Aufnahmezeit in ms: von Hand gesetzt, aus der Datei oder aus dem Dateinamen; null = unbekannt */
+function takenMs(it: Item): number | null {
+  if (it.kind === 'clip') return it.takenMs ?? null;
+  const route = routePanel.getRoute();
+  const manual = route && it.mapTime ? manualMeta(route, it.mapTime) : null;
+  return manual?.timeMs ?? it.meta?.timeMs ?? timeFromName(it.file.name);
+}
+
+const sortBtn = $<HTMLButtonElement>('sort-btn');
+const sortNote = $('sort-note');
+sortBtn.addEventListener('click', () => {
+  if (busy) return;
+  if (beforeSort) {
+    items = beforeSort;
+    beforeSort = null;
+  } else {
+    beforeSort = items;
+    // ohne Uhrzeit ans Ende, dort in der bisherigen Reihenfolge
+    items = [...items].sort((a, b) => (takenMs(a) ?? Infinity) - (takenMs(b) ?? Infinity) || 0);
+  }
+  renderList();
+});
+
+function updateSort(): void {
+  sortBtn.hidden = items.length < 2;
+  sortBtn.disabled = busy || items.some((it) => (it.kind === 'photo' ? it.meta === undefined : it.state === 'loading'));
+  sortBtn.textContent = beforeSort ? '↩️ Vorherige Reihenfolge' : '🕒 Nach Uhrzeit sortieren';
+  const n = items.filter((it) => takenMs(it) === null).length;
+  sortNote.hidden = !beforeSort;
+  sortNote.textContent = !n
+    ? 'Nach Uhrzeit sortiert.'
+    : n === items.length
+      ? 'In keiner Aufnahme steht eine Uhrzeit, die Reihenfolge bleibt.'
+      : `Nach Uhrzeit sortiert. ${n === 1 ? 'Eine Aufnahme' : `${n} Aufnahmen`} ohne Uhrzeit ${n === 1 ? 'steht' : 'stehen'} am Ende.`;
 }
 
 renderBtn.addEventListener('click', () => void render());
@@ -1114,7 +1278,7 @@ function showResult(blob: Blob, name: string, extra: string): void {
     resultKind.kind === 'toern'
       ? '✨ Gesamtfilm fertig'
       : resultKind.kind === 'day'
-        ? '5. Fertig'
+        ? '✅ Tagesfilm fertig'
         : resultKind.kind === 'preview'
           ? resultKind.of === 'day' ? '⚡ Vorschau Tagesfilm' : '⚡ Vorschau Gesamtfilm'
           : '▶ Gespeicherter Tagesfilm';
@@ -1156,6 +1320,9 @@ function startNewDay(): void {
     if (it.videoUrl) URL.revokeObjectURL(it.videoUrl);
   }
   items = [];
+  beforeSort = null;
+  showDraftNote('');
+  void clearDraft().catch((err) => console.warn('Aufnahmen nicht gelöscht:', err));
   void clearInbox();
   shareNote.hidden = true;
   const oldDate = dayFields.date.value;
@@ -1249,7 +1416,7 @@ saveBtn.addEventListener('click', async () => {
     });
     await songPanel.adopt(toern.id);
     const bayNote = await saveBayShots(dayId, replaced, rk.route, toern.name);
-    saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Zu finden unten im Bereich „Törn“.${bayNote}`;
+    saveStatus.textContent = `${replaced ? 'Ersetzt' : 'Gespeichert'} in „${toern.name}“. Zu finden im Bereich „Törn“.${bayNote}`;
     void anchorPanel.updateTile();
     resultSaved = true;
     await toernPanel.refresh();
@@ -1803,10 +1970,10 @@ const milesPanel = new MilesPanel({ skipper: () => skipper, defaultLang: () => c
 
 // ---- Teilen aus der Galerie (Web Share Target) ----
 const shareNote = $('share-note');
-void takeSharedFiles();
+void restoreItems().then(takeSharedFiles);
 /**
  * Holt geteilte Dateien aus dem Eingangskorb: Fotos/Clips in die Liste, GPX in die Route.
- * Fotos und Clips bleiben im Korb, damit ein zweites Teilen (lädt die Seite neu) nichts verliert.
+ * Fotos und Clips bleiben im Korb, bis sich die App die Dateien selbst gemerkt hat (keepFiles).
  */
 async function takeSharedFiles(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -1840,13 +2007,11 @@ async function takeSharedFiles(): Promise<void> {
   if (media.length) addFiles(media, keys);
   // was nicht mehr in die Liste passte, nicht beim nächsten Start wieder anbieten
   for (const k of keys) if (!items.some((it) => it.shareKey === k)) await dropFromInbox(k);
-  const taken = items.filter((it) => it.shareKey).length;
+  const taken = items.filter((it) => it.shareKey && keys.includes(it.shareKey)).length;
   const parts: string[] = [];
   if (taken) parts.push(`${taken} ${taken === 1 ? 'Aufnahme' : 'Aufnahmen'}`);
   if (gpx) parts.push('die GPX-Route');
   if (!parts.length) return;
-  shareNote.textContent = fresh
-    ? `📥 Aus dem Teilen übernommen: ${parts.join(' und ')}. Du kannst gleich noch mehr teilen, es wird ergänzt.`
-    : `📥 ${parts.join(' und ')} aus dem Teilen (bleiben bis „Neuer Tag“).`;
+  shareNote.textContent = `📥 Aus dem Teilen übernommen: ${parts.join(' und ')}. Du kannst gleich noch mehr teilen, es wird ergänzt.`;
   shareNote.hidden = false;
 }

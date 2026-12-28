@@ -95,6 +95,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 export class TitlePanel {
   private readonly canvas = el('canvas', 'tl-canvas');
   private readonly playBtn = el('button', 'btn btn-primary tl-play', '▶ Titel ansehen');
+  private readonly fold = el('details', 'sub-card tl-fold');
+  private readonly foldTitle = el('summary');
   private readonly row = el('div', 'tl-row');
   private readonly delBtn = el('button', 'btn tl-del', '✕ Eigenes Titelbild löschen');
   private readonly fileInput = el('input');
@@ -158,8 +160,9 @@ export class TitlePanel {
       this.levelBox.append(b);
     }
 
-    root.append(
-      prev,
+    // Einstellungen eingeklappt: das Titelbild passt meist schon, wie es ist
+    this.fold.append(
+      this.foldTitle,
       el('div', 'tl-lbl', 'Foto für den Titel'),
       this.row,
       this.delBtn,
@@ -170,10 +173,8 @@ export class TitlePanel {
       this.effectBox,
       this.levelLbl,
       this.levelBox,
-      this.aiBtn,
-      this.status,
-      this.undoBtn,
     );
+    root.append(prev, this.fold, this.aiBtn, this.status, this.undoBtn);
 
     this.playBtn.addEventListener('click', () => void this.play());
     this.fileInput.addEventListener('change', () => {
@@ -218,6 +219,7 @@ export class TitlePanel {
     for (const b of this.moodBox.children) (b as HTMLElement).classList.toggle('on', (b as HTMLElement).dataset.v === this.saved.mood);
     for (const b of this.effectBox.children) (b as HTMLElement).classList.toggle('on', (b as HTMLElement).dataset.v === this.saved.effect);
     for (const b of this.levelBox.children) (b as HTMLElement).classList.toggle('on', (b as HTMLElement).dataset.v === this.saved.level);
+    this.foldTitle.textContent = `Ändern: ${this.pickLabel()} · ${TITLE_MOODS.find((m) => m.id === this.saved.mood)?.label ?? ''}`;
     this.levelLbl.hidden = this.levelBox.hidden = this.saved.effect === 'none';
     this.aiBtn.hidden = !aiAvailable() || !this.scope;
     this.delBtn.hidden = !this.galleryBlob;
@@ -271,6 +273,11 @@ export class TitlePanel {
     if (p.kind === 'gallery' && this.galleryBlob) return { key: `gallery:${this.galleryBlob.size}`, cand: null };
     const c = (p.kind === 'cand' && cands.find((x) => x.key === p.key)) || cands[0] || null;
     return c ? { key: `cand:${c.key}`, cand: c } : { key: 'none', cand: null };
+  }
+
+  private pickLabel(): string {
+    const { key, cand } = this.resolved();
+    return cand?.label ?? (key === 'none' ? 'ohne Foto' : 'eigenes Bild');
   }
 
   private stillFor(key: string, cand: TitleCandidate | null): Promise<TitleSource | null> {

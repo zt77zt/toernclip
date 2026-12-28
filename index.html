@@ -30,7 +30,7 @@
           <button id="new-day-btn" class="btn btn-secondary small" type="button">🆕 Neuer Tag</button>
         </div>
         <div class="field">Route (GPX aus Navionics)
-          <label class="btn btn-secondary" for="gpx-input">🗺️ GPX-Datei laden</label>
+          <label class="btn btn-secondary" id="gpx-pick" for="gpx-input">🗺️ GPX-Datei laden</label>
           <input id="gpx-input" type="file" hidden />
           <p id="gpx-status" class="hint" hidden></p>
           <p id="gpx-error" class="error" hidden></p>
@@ -44,6 +44,7 @@
             <button id="gpx-remove" class="icon-btn" aria-label="Route entfernen">✕</button>
           </div>
         </div>
+        <div id="song-top"></div>
         <label class="field">Datum
           <input id="day-date" type="date" />
         </label>
@@ -58,38 +59,41 @@
         <label class="field">Bucht / Ankerplatz
           <input id="day-bay" type="text" maxlength="60" placeholder="z. B. Uvala Stiniva" autocomplete="off" />
         </label>
-        <div class="weather-row">
-          <label class="field">Wind (Bft)
-            <select id="day-bft"><option value="">–</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
-          </label>
-          <label class="field">aus
-            <select id="day-dir"><option value="">–</option><option value="N">N</option><option value="NE">NO</option><option value="E">O</option><option value="SE">SO</option><option value="S">S</option><option value="SW">SW</option><option value="W">W</option><option value="NW">NW</option></select>
-          </label>
-          <label class="field">Wetter
-            <select id="day-sky"><option value="">–</option><option value="sun">☀️ sonnig</option><option value="fair">🌤️ heiter</option><option value="cloud">☁️ bewölkt</option><option value="rain">🌧️ Regen</option><option value="storm">⛈️ Gewitter</option><option value="haze">🌫️ diesig</option></select>
-          </label>
-        </div>
-        <div class="weather-row wx-row2">
-          <label class="field">Luftdruck (hPa)
-            <input id="day-hpa" type="number" inputmode="numeric" min="900" max="1080" step="1" placeholder="z. B. 1015" />
-          </label>
-          <label class="field">Tendenz
-            <select id="day-trend"><option value="">–</option><option value="up">↗ steigend</option><option value="steady">→ gleich</option><option value="down">↘ fallend</option></select>
-          </label>
-        </div>
-        <div class="wx-fetch">
-          <div class="wx-fetch-row">
-            <button id="wx-fetch-btn" class="btn btn-secondary" type="button">🌤️ Wetter aus GPX holen</button>
-            <label class="field">Messpunkte
-              <select id="wx-interval"><option value="2">alle 2 Std.</option><option value="3" selected>alle 3 Std.</option><option value="4">alle 4 Std.</option></select>
-            </label>
-          </div>
-          <p id="wx-status" class="hint"></p>
-          <ol id="wx-samples" class="wx-samples" hidden></ol>
-        </div>
         <label class="field">Text zum Tag (Schlussbild)
           <textarea id="day-text" rows="4" maxlength="400" placeholder="Was war heute besonders?"></textarea>
         </label>
+        <details class="sub-card" id="wx-box">
+          <summary>🌤️ Wetter <span id="wx-sum" class="hint"></span></summary>
+          <div class="weather-row">
+            <label class="field">Wind (Bft)
+              <select id="day-bft"><option value="">–</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+            </label>
+            <label class="field">aus
+              <select id="day-dir"><option value="">–</option><option value="N">N</option><option value="NE">NO</option><option value="E">O</option><option value="SE">SO</option><option value="S">S</option><option value="SW">SW</option><option value="W">W</option><option value="NW">NW</option></select>
+            </label>
+            <label class="field">Wetter
+              <select id="day-sky"><option value="">–</option><option value="sun">☀️ sonnig</option><option value="fair">🌤️ heiter</option><option value="cloud">☁️ bewölkt</option><option value="rain">🌧️ Regen</option><option value="storm">⛈️ Gewitter</option><option value="haze">🌫️ diesig</option></select>
+            </label>
+          </div>
+          <div class="weather-row wx-row2">
+            <label class="field">Luftdruck (hPa)
+              <input id="day-hpa" type="number" inputmode="numeric" min="900" max="1080" step="1" placeholder="z. B. 1015" />
+            </label>
+            <label class="field">Tendenz
+              <select id="day-trend"><option value="">–</option><option value="up">↗ steigend</option><option value="steady">→ gleich</option><option value="down">↘ fallend</option></select>
+            </label>
+          </div>
+          <div class="wx-fetch">
+            <div class="wx-fetch-row">
+              <button id="wx-fetch-btn" class="btn btn-secondary" type="button">🌤️ Wetter aus GPX holen</button>
+              <label class="field">Messpunkte
+                <select id="wx-interval"><option value="2">alle 2 Std.</option><option value="3" selected>alle 3 Std.</option><option value="4">alle 4 Std.</option></select>
+              </label>
+            </div>
+            <p id="wx-status" class="hint"></p>
+            <ol id="wx-samples" class="wx-samples" hidden></ol>
+          </div>
+        </details>
         <details class="sub-card" id="log-box">
           <summary>📓 Logbuch: Motor, Tanks, Batterie <span id="log-count" class="hint"></span></summary>
           <p class="hint">Für das Törnlogbuch (PDF). Alles freiwillig, bleibt auf dem Handy. Nach dem Speichern des Tagesfilms kannst du hier weiter eintragen, es wird übernommen.</p>
@@ -138,6 +142,9 @@
         <input id="file-input" type="file" accept="image/*,video/*" multiple hidden />
         <p class="share-note" id="share-note" hidden></p>
         <p class="hint" id="count-hint">Noch nichts gewählt. Empfohlen: 3 bis 10 Fotos oder Clips.</p>
+        <p class="share-note" id="draft-note" hidden></p>
+        <button id="sort-btn" class="btn btn-secondary" type="button" hidden></button>
+        <p class="hint" id="sort-note" hidden></p>
         <ol id="photo-list" class="photo-list"></ol>
       </section>
 
@@ -168,19 +175,17 @@
         <button id="ai-undo" class="btn btn-secondary" type="button" hidden>↩️ Rückgängig</button>
       </section>
 
-      <section class="card" id="song-card">
-        <h2>🎵 Musik</h2>
-        <div id="song-panel"></div>
-      </section>
-
       <section class="card step-sec" id="sec-trans" data-step="trans">
         <h2>Übergänge</h2>
         <div class="seg" id="style-buttons" role="group" aria-label="Stil"></div>
         <button id="reroll-btn" class="btn btn-secondary">🎲 Neu würfeln</button>
         <button id="ai-trans" class="btn btn-secondary" type="button" hidden>✨ Passend zu den Bildern wählen (KI)</button>
         <p id="ai-trans-status" class="hint" hidden></p>
+        <details class="sub-card" id="cut-box" hidden>
+        <summary id="cut-title"></summary>
         <ol id="cut-list" class="cut-list"></ol>
         <p class="hint">Antippen und wählen, um einen Übergang festzulegen (✋). Festgelegte bleiben beim Würfeln erhalten, 🎲 gibt sie wieder frei. Die Auswahl wird pro Tag gespeichert.</p>
+        </details>
       </section>
 
       <section class="card step-sec" id="sec-render" data-step="film">
@@ -203,6 +208,7 @@
         </label>
         <label class="check"><input type="checkbox" id="map-photos" checked /> 📍 Fotos auf der Karte zeigen</label>
         <p class="hint" id="map-photos-hint">Fotos poppen an der Stelle auf, an der sie entstanden sind (nach Aufnahmezeit und GPX).</p>
+        <div id="song-film" class="song-film" hidden></div>
         <button id="render-btn" class="btn btn-primary" disabled>🎬 Video erstellen</button>
         <button id="preview-btn" class="btn btn-secondary" type="button" disabled>⚡ Schnelle Vorschau</button>
         <p class="hint">Die Vorschau zeigt den ganzen Film in halber Auflösung und etwas ruckeliger, ist dafür viel schneller fertig. Nur zum Anschauen, sie wird nicht gespeichert.</p>
@@ -265,7 +271,7 @@
             <span id="music-name"></span>
             <button id="music-remove" class="icon-btn" aria-label="Musik entfernen">✕</button>
           </div>
-          <p class="hint">Meist nicht nötig: Das Lied des Törns (Heute → Musik) läuft von selbst durch. Eine Musik von hier läuft stattdessen bei Titel, Route, Abspann und an Tagen ohne Lied.</p>
+          <p class="hint">Meist nicht nötig: Das Lied des Törns (Heute, direkt unter der GPX-Datei) läuft von selbst durch. Eine Musik von hier läuft stattdessen bei Titel, Route, Abspann und an Tagen ohne Lied.</p>
         </div>
           <label class="check"><input type="checkbox" id="crew-toggle" /> Crew am Anfang zeigen (nach dem Titel)</label>
         <label class="check"><input type="checkbox" id="thanks-toggle" /> Abspann mit Dankeschön und QR-Code</label>
@@ -642,7 +648,7 @@
       </div>
     </main>
     <div hidden><section class="card" id="result-card" hidden>
-      <h2 id="result-title">5. Fertig</h2>
+      <h2 id="result-title">✅ Tagesfilm fertig</h2>
       <video id="result-video" controls playsinline loop></video>
       <p id="result-info" class="hint"></p>
       <p id="preview-note" class="share-note" hidden>⚡ Das ist die Vorschau in halber Auflösung. Passt alles, dann „🎬 Video erstellen“ bzw. „🎬 Gesamtfilm erstellen“ für den fertigen Film. <span id="preview-silent" hidden>Die Vorschau des Gesamtfilms ist ohne Ton.</span></p>
